@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="1000" height="300" role="img" aria-labelledby="title description">
+  <title id="title">From MDBList to Obsidian</title>
+  <desc id="description">A gold movie poster becomes a violet Markdown note with media properties.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#131521"/>
+      <stop offset="1" stop-color="#251b40"/>
+    </linearGradient>
+    <linearGradient id="poster" x2="0" y2="1">
+      <stop stop-color="#f3b764"/>
+      <stop offset="1" stop-color="#e67a6d"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#e9e1ff" opacity=".15"/>
+    </pattern>
+  </defs>
+  <rect x="1" y="1" width="998" height="298" rx="23" fill="url(#background)" stroke="#4a3b66" stroke-width="2"/>
+  <rect x="20" y="20" width="960" height="260" rx="14" fill="url(#grid)"/>
+  <path d="M40 44V39H56M944 39H960V44M40 256V261H56M944 261H960V256" fill="none" stroke="#837199" stroke-width="2"/>
+
+  <g transform="translate(120 45)">
+    <rect x="20" y="13" width="237" height="149" rx="13" fill="#3c2938" stroke="#8c5762" stroke-width="2"/>
+    <rect x="0" y="0" width="237" height="149" rx="13" fill="#241e2a" stroke="#f4bd7b" stroke-width="2"/>
+    <rect x="30" y="14" width="177" height="121" rx="6" fill="url(#poster)"/>
+    <circle cx="151" cy="54" r="21" fill="#ffe0a3"/>
+    <path d="M30 117L83 66L121 105L145 84L207 121V129Q207 135 201 135H36Q30 135 30 129Z" fill="#784462"/>
+    <path d="M30 127L69 106L95 121L117 117L142 125L167 109L207 124V129Q207 135 201 135H36Q30 135 30 129Z" fill="#382542"/>
+    <g fill="#f4bd7b">
+      <rect x="10" y="25" width="10" height="13" rx="2"/>
+      <rect x="10" y="53" width="10" height="13" rx="2"/>
+      <rect x="10" y="81" width="10" height="13" rx="2"/>
+      <rect x="10" y="109" width="10" height="13" rx="2"/>
+      <rect x="217" y="25" width="10" height="13" rx="2"/>
+      <rect x="217" y="53" width="10" height="13" rx="2"/>
+      <rect x="217" y="81" width="10" height="13" rx="2"/>
+      <rect x="217" y="109" width="10" height="13" rx="2"/>
+    </g>
+  </g>
+
+  <path d="M399 121H588" fill="none" stroke="#a591c1" stroke-width="2" stroke-dasharray="4 7"/>
+  <circle cx="399" cy="121" r="4" fill="#f4bd7b"/>
+  <circle cx="587" cy="121" r="4" fill="#c9b0fa"/>
+  <circle cx="493" cy="121" r="28" fill="#312544" stroke="#8469ab" stroke-width="2"/>
+  <path d="M482 121H504M496 113L504 121L496 129" fill="none" stroke="#f3eaff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <g transform="translate(620 45)">
+    <rect x="20" y="13" width="237" height="149" rx="13" fill="#3b2c58" stroke="#69528d" stroke-width="2"/>
+    <rect x="0" y="0" width="237" height="149" rx="13" fill="#2a213c" stroke="#c9b0fa" stroke-width="2"/>
+    <path d="M25 25H36L43 32V47H25ZM36 25V32H43" fill="none" stroke="#d7c4fb" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M54 36H126" stroke="#e8dcff" stroke-width="4" stroke-linecap="round"/>
+    <path d="M24 58H212" stroke="#584476" stroke-width="1"/>
+    <g fill="#b29aca">
+      <circle cx="28" cy="77" r="3"/>
+      <circle cx="28" cy="99" r="3"/>
+      <circle cx="28" cy="121" r="3"/>
+    </g>
+    <g stroke="#aa92cc" stroke-width="4" stroke-linecap="round">
+      <path d="M40 77H90M40 99H79M40 121H96"/>
+    </g>
+    <g fill="#493664">
+      <rect x="136" y="69" width="76" height="16" rx="8"/>
+      <rect x="136" y="91" width="61" height="16" rx="8"/>
+      <rect x="136" y="113" width="49" height="16" rx="8"/>
+    </g>
+    <g stroke="#ddcaff" stroke-width="2" stroke-linecap="round">
+      <path d="M145 77H197M145 99H181M145 121H169"/>
+    </g>
+  </g>
+
+  <g font-family="system-ui, sans-serif" font-size="25" font-weight="650" text-anchor="middle">
+    <text x="246" y="251" fill="#ffd497">MDBList</text>
+    <text x="746" y="251" fill="#e3d3ff">Obsidian</text>
+  </g>
+</svg>

@@ -1,48 +1,89 @@
 # MDBList Sync
 
-Sync your [MDBList](https://mdblist.com) watchlist, lists, watched history and ratings into Obsidian notes.
+**Turn your MDBList watchlist, lists, watched history, and ratings into a movie and TV library in Obsidian.**
 
-One note per movie or show, with the data in properties so it works with Bases, Dataview and search:
+![Illustration of a film frame flowing from MDBList into a note with properties in Obsidian](docs/banner.svg)
+
+[Install from source](#install-from-source) · [Set up sync](#set-up-sync) · [Privacy](#privacy-and-network-use) · [Contributing](#contributing) · [MIT License](LICENSE)
+
+> **Early preview.** Install from source and try your first sync in a test vault.
+
+## What you can sync
+
+| Source | What you get in Obsidian |
+| --- | --- |
+| Watchlist | A `watchlist` flag to find what you want to watch next |
+| Your lists | A `lists` property with the names of the selected lists that contain the title |
+| Watched history | `watched` and `watched_at` properties |
+| Ratings | Your `rating` and `rated_at` properties |
+
+Each movie or show gets one Markdown note, even when it appears in several sources. Organize notes into **Movies** and **Shows**, customize new filenames, and optionally fetch posters, genres, and descriptions for watchlist and list items. Filter and group your library with [Obsidian Bases](https://obsidian.md/help/bases), [Dataview](https://blacksmithgu.github.io/obsidian-dataview/), or search.
+
+<details>
+<summary>Example note properties</summary>
 
 ```yaml
+---
 mdblist_id: tt2049403
 title: Beetlejuice Beetlejuice
 type: movie
 year: 2024
 imdb_id: tt2049403
 tmdb_id: 917496
-genres: [comedy, fantasy]
-poster: https://…
-watchlist: true
-lists: [Halloween]
+genres:
+  - comedy
+  - fantasy
+watchlist: false
+lists:
+  - Halloween
 watched: true
 watched_at: 2025-10-21
 rating: 8
 rated_at: 2025-10-21
+---
 ```
 
-## Usage
+</details>
 
-1. Paste your API key (bottom of [mdblist.com/preferences](https://mdblist.com/preferences/)) in the plugin settings and hit **Test**.
-2. Pick the sync folder.
-3. Run the **MDBList Sync: Sync** command, or click the film icon in the ribbon.
+## Install from source
 
-Syncing is manual only. Nothing is ever sent to MDBList: the sync is one way, MDBList to Obsidian.
+You’ll need Obsidian **1.6.6 or newer**, Node.js **24 or newer**, and an MDBList account with an API key. [MDBList API access and quotas](https://docs.mdblist.com/docs/api)
+
+```bash
+git clone https://github.com/nikonhub/obsidian-mdblist-plugin.git
+cd obsidian-mdblist-plugin
+npm ci
+npm run build
+```
+
+1. Create `<vault>/.obsidian/plugins/mdblist-sync/` and copy `main.js`, `manifest.json`, and `styles.css` into it. If your vault uses a custom configuration folder, use that folder in place of `.obsidian`.
+2. Restart Obsidian and enable **MDBList Sync** under **Settings → Community plugins**.
+
+## Set up sync
+
+1. Copy your API key from [MDBList Preferences](https://mdblist.com/preferences/). In Obsidian, open **Settings → MDBList Sync**, paste the key, and select **Test**.
+2. Choose a **Sync folder** and the sources to import. Watchlist and lists are enabled by default. To choose individual lists, select **Load lists**. Turn on **Watched history** or **Ratings** to import them.
+3. Run **MDBList Sync: Sync** from the command palette, click the film icon in the ribbon, or select **Sync** in the plugin settings.
 
 ## How notes are handled
 
-- A note is recognized by its `mdblist_id` property, not its name or location. Rename or move it inside the sync folder freely.
-- On later syncs only the properties above are updated. The body of the note and any property you add yourself are left alone.
-- When a title disappears from everything you sync, its note is kept by default (with `watchlist: false` and `lists: []`). You can choose to move it to the trash instead.
-- Seasons and episodes are ignored: only movies and shows get a note.
+- The plugin syncs manually, one way, from MDBList into your vault. It imports movies and shows and skips seasons and episodes.
+- Notes are matched by media ID. You can rename a note or move it within the sync folder. Later syncs update plugin-managed properties and preserve the body and any properties you add yourself.
+- When a title is absent from all selected sources, the default is to keep its note and update the properties for enabled sources. You can opt in to moving those notes to your Obsidian-configured trash.
+- The filename template, folder grouping, and note body are applied when a note is created.
 
-## Development
+## Privacy and network use
 
-```bash
-npm install
-npm run dev    # watch build
-npm run build  # type check + production build
-npm test
-```
+- The plugin makes HTTPS requests to `api.mdblist.com` when you test the connection, load lists, or run a sync. Requests include your API key and the parameters needed to read the selected data. The plugin performs read operations only and keeps your vault contents local.
+- Obsidian can load embedded posters from `image.tmdb.org` or another image host supplied by MDBList when you view a generated note. Turn off **Poster, genres and description** before importing to avoid adding remote poster embeds to new notes. Existing embeds remain in their notes.
+- This preview stores the API key in the plugin’s local `data.json`. Keep that file private when sharing your vault or reporting an issue. The plugin has no analytics or telemetry.
 
-To try it, copy or symlink `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/mdblist-sync/`.
+## Contributing
+
+Bug reports, feature ideas, and pull requests are welcome. For a bug report, include your Obsidian and plugin versions, your platform, and steps to reproduce it. Remove API keys and private list details from screenshots and logs. [Open an issue](https://github.com/nikonhub/obsidian-mdblist-plugin/issues/new)
+
+After `npm ci`, run `npm run dev` for a watch build, `npm test` for the test suite, and `npm run build` for a type-checked production bundle. Use a test vault for changes that write notes. [Development guidelines](AGENTS.md)
+
+## License
+
+MDBList Sync is an independent community project released under the [MIT License](LICENSE).
