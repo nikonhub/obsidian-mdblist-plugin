@@ -1,6 +1,7 @@
-import { AbstractInputSuggest, Notice, PluginSettingTab, SecretComponent, Setting, TFolder } from "obsidian";
-import type { App } from "obsidian";
-import type MdblistSyncPlugin from "./main";
+import { AbstractInputSuggest, Notice, PluginSettingTab, SecretComponent, Setting } from "obsidian";
+import type { App, TFolder } from "obsidian";
+import { describeError } from "./errors.ts";
+import type MdblistSyncPlugin from "./main.ts";
 
 export interface MdblistSettings {
 	secretId: string;
@@ -34,6 +35,16 @@ export const DEFAULT_SETTINGS: MdblistSettings = {
 	lastSync: null,
 };
 
+/** Renders `name` spans in a setting description as inline code. */
+function withCode(text: string): DocumentFragment {
+	return createFragment((frag) => {
+		text.split("`").forEach((part, index) => {
+			if (index % 2 === 1) frag.createEl("code", { text: part });
+			else if (part) frag.appendText(part);
+		});
+	});
+}
+
 class FolderSuggest extends AbstractInputSuggest<TFolder> {
 	constructor(app: App, private readonly inputEl: HTMLInputElement) {
 		super(app, inputEl);
@@ -42,8 +53,8 @@ class FolderSuggest extends AbstractInputSuggest<TFolder> {
 	getSuggestions(query: string): TFolder[] {
 		const needle = query.toLowerCase();
 		return this.app.vault
-			.getAllLoadedFiles()
-			.filter((f): f is TFolder => f instanceof TFolder && f.path !== "/" && f.path.toLowerCase().includes(needle))
+			.getAllFolders()
+			.filter((folder) => folder.path.toLowerCase().includes(needle))
 			.slice(0, 50);
 	}
 
@@ -104,7 +115,7 @@ export class MdblistSettingTab extends PluginSettingTab {
 								: "";
 						new Notice(`MDBList: connected as ${user.username ?? user.name ?? "unknown"}${quota}`);
 					} catch (error) {
-						new Notice(`MDBList: ${error instanceof Error ? error.message : String(error)}`);
+						new Notice(`MDBList: ${describeError(error)}`);
 					} finally {
 						button.setDisabled(false);
 					}
@@ -162,7 +173,7 @@ export class MdblistSettingTab extends PluginSettingTab {
 							await this.plugin.saveSettings();
 							if (this.visible) this.display();
 						} catch (error) {
-							new Notice(`MDBList: ${error instanceof Error ? error.message : String(error)}`);
+							new Notice(`MDBList: ${describeError(error)}`);
 						}
 					}),
 				);
@@ -225,7 +236,7 @@ export class MdblistSettingTab extends PluginSettingTab {
 	): void {
 		new Setting(this.containerEl)
 			.setName(name)
-			.setDesc(desc)
+			.setDesc(withCode(desc))
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings[key]).onChange(async (value) => {
 					this.plugin.settings[key] = value;

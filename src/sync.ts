@@ -4,12 +4,14 @@ import type { Buckets, MdblistApi } from "./api.ts";
 import { compileFileName } from "./filename.ts";
 import { ItemCollection, aliases, primaryId } from "./media.ts";
 import type { MediaItem } from "./media.ts";
-import type { MdblistSettings } from "./settings";
+import type { MdblistSettings } from "./settings.ts";
 
 export interface SyncResult {
 	total: number;
 	created: number;
 	updated: number;
+	/** Notes absent from every selected source whose source properties are reset. */
+	cleared: number;
 	unchanged: number;
 	missingTitle: number;
 	skipped: number;
@@ -116,7 +118,7 @@ async function fetchItems(
 
 interface SyncPlan {
 	result: SyncResult;
-	updates: { note: ManagedNote; props: Props }[];
+	updates: { note: ManagedNote; props: Props; cleared: boolean }[];
 	creates: { path: string; item: MediaItem; props: Props }[];
 }
 
@@ -124,7 +126,9 @@ async function planNotes(
 	app: App, settings: MdblistSettings, items: MediaItem[], root: string, signal: AbortSignal,
 	formatName: (item: MediaItem) => string,
 ): Promise<SyncPlan> {
-	const result: SyncResult = { total: items.length, created: 0, updated: 0, unchanged: 0, missingTitle: 0, skipped: 0 };
+	const result: SyncResult = {
+		total: items.length, created: 0, updated: 0, cleared: 0, unchanged: 0, missingTitle: 0, skipped: 0,
+	};
 	const updates: SyncPlan["updates"] = [];
 	const creates: SyncPlan["creates"] = [];
 	const plannedPaths = new Set<string>();
@@ -143,7 +147,7 @@ async function planNotes(
 
 		if (note) {
 			matched.add(note);
-			if (propsChanged(note.frontmatter, props)) updates.push({ note, props });
+			if (propsChanged(note.frontmatter, props)) updates.push({ note, props, cleared: false });
 			else result.unchanged++;
 			continue;
 		}
@@ -165,19 +169,20 @@ async function planNotes(
 	const clearedProps = dynamicProps(cleared, settings);
 	for (const note of notes) {
 		if (!matched.has(note) && propsChanged(note.frontmatter, clearedProps)) {
-			updates.push({ note, props: clearedProps });
+			updates.push({ note, props: clearedProps, cleared: true });
 		}
 	}
-	result.updated = updates.length;
+	result.cleared = updates.filter((update) => update.cleared).length;
+	result.updated = updates.length - result.cleared;
 	result.created = creates.length;
 	return { result, updates, creates };
 }
 
 async function applyPlan(app: App, plan: SyncPlan, root: string, signal: AbortSignal): Promise<SyncResult> {
-	const result = { ...plan.result, created: 0, updated: 0 };
-	for (const { note, props } of plan.updates) {
+	const result = { ...plan.result, created: 0, updated: 0, cleared: 0 };
+	for (const { note, props, cleared } of plan.updates) {
 		signal.throwIfAborted();
-		if (!inSyncFolder(note.file.path, root) || app.vault.getAbstractFileByPath(note.file.path) !== note.file) {
+		if (!inSyncFolder(note.file.path, root) || app.vault.getFileByPath(note.file.path) !== note.file) {
 			result.skipped++;
 			continue;
 		}
@@ -194,7 +199,8 @@ async function applyPlan(app: App, plan: SyncPlan, root: string, signal: AbortSi
 			}
 			changed = true;
 		});
-		if (changed) result.updated++;
+		if (changed && cleared) result.cleared++;
+		else if (changed) result.updated++;
 		else if (matched) result.unchanged++;
 		else result.skipped++;
 	}
@@ -348,6 +354,7 @@ function noteAliases(frontmatter: Frontmatter): string[] {
 
 export function summarize(result: SyncResult): string {
 	const parts = [`${result.total} items`, `${result.created} created`, `${result.updated} updated`];
+	if (result.cleared > 0) parts.push(`${result.cleared} no longer in sources`);
 	if (result.missingTitle > 0) parts.push(`${result.missingTitle} skipped (missing title)`);
 	if (result.skipped > 0) parts.push(`${result.skipped} skipped (note conflict)`);
 	return parts.join(", ");

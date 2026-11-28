@@ -56,7 +56,7 @@ To install a release by hand, download `main.js`, `manifest.json`, and `styles.c
 
 1. Copy your API key from MDBList Preferences. In **Settings → MDBList Sync**, use **API key** to add or select a named Obsidian secret, then select **Test**. [MDBList Preferences](https://mdblist.com/preferences/)
 2. Choose a **Sync folder** and the sources to import. Watchlist and lists are enabled by default. To choose individual lists, select **Load lists**. Turn on **Watched history** or **Ratings** to import them.
-3. Run **MDBList Sync: Sync** from the command palette, click the film icon in the ribbon, or select **Sync** in the plugin settings. Review the count of new, updated, and skipped notes, then select **Apply changes** to write to the vault.
+3. Run **MDBList Sync: Sync** from the command palette, click the film icon in the ribbon, or select **Sync** in the plugin settings. Review the count of new, updated, and skipped notes, and of notes no longer in the selected sources, then select **Apply changes** to write to the vault.
 
 ## How notes are handled
 
@@ -107,7 +107,7 @@ npm run build
 
 Run `npm run dev` for a watch build, `npm test` for the test suite, `npm run lint` for the Obsidian ESLint rules, and `npm run build` for a type-checked production bundle. Copy `main.js`, `manifest.json`, and `styles.css` into a test vault's plugin folder for changes that write notes. [Development guidelines](AGENTS.md)
 
-To release, set the same version in `manifest.json` and `package.json`, add it to `versions.json`, then push a matching tag without a `v` prefix, such as `0.2.0`. The release workflow checks, builds, and drafts the GitHub release with the plugin files.
+To release, run `npm version 0.3.0` (or `patch`, `minor`, `major`). It updates `package.json`, `manifest.json`, and `versions.json`, commits, and creates a tag without a `v` prefix. Push it with `git push --follow-tags`. The release workflow checks, builds, and drafts the GitHub release with the plugin files.
 
 ## License
 

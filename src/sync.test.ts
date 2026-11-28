@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import type { App } from "obsidian";
-import type { MdblistSettings } from "./settings";
+import type { MdblistSettings } from "./settings.ts";
 import { MdblistApi } from "./api.ts";
 
 const mockUrl = "data:text/javascript," + encodeURIComponent(`
@@ -43,6 +43,7 @@ function mockVault() {
 		vault: {
 			getMarkdownFiles: () => [file],
 			getAbstractFileByPath: (path: string) => path === file.path ? file : null,
+			getFileByPath: (path: string) => path === file.path ? file : null,
 			create: async (path: string, body: string) => { created.push({ path, body }); },
 		},
 		metadataCache: { getFileCache: () => ({ frontmatter }) },
@@ -105,6 +106,24 @@ test("preview counts intended writes and cancellation leaves the vault unchanged
 	assert.equal(result, null);
 	assert.equal(vault.writes(), 0);
 	assert.equal(vault.created.length, 0);
+});
+
+test("a note absent from the sources is previewed and counted as cleared, not updated", async () => {
+	const vault = mockVault();
+	vault.frontmatter.watchlist = true;
+	const options = syncOptions(async () => ({ status: 200, headers: {}, text: JSON.stringify({ movies: [], shows: [] }) }));
+	const result = await runSync(vault.app, settings, {
+		...options,
+		confirm: async (preview) => {
+			assert.equal(preview.cleared, 1);
+			assert.equal(preview.updated, 0);
+			return true;
+		},
+	});
+	assert.equal(result?.cleared, 1);
+	assert.equal(result?.updated, 0);
+	assert.equal(vault.frontmatter.watchlist, false);
+	assert.equal(vault.frontmatter.custom, "keep");
 });
 
 test("aborting before approval prevents writes", async () => {

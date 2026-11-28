@@ -1,10 +1,11 @@
 import { Notice, Plugin, requestUrl } from "obsidian";
-import { MdblistApi } from "./api";
-import { migrateLegacyKey } from "./credentials";
-import { SyncPreviewModal } from "./preview";
-import { DEFAULT_SETTINGS, MdblistSettingTab } from "./settings";
-import type { MdblistSettings } from "./settings";
-import { runSync, summarize } from "./sync";
+import { MdblistApi } from "./api.ts";
+import { migrateLegacyKey } from "./credentials.ts";
+import { describeError } from "./errors.ts";
+import { SyncPreviewModal } from "./preview.ts";
+import { DEFAULT_SETTINGS, MdblistSettingTab } from "./settings.ts";
+import type { MdblistSettings } from "./settings.ts";
+import { runSync, summarize } from "./sync.ts";
 
 export default class MdblistSyncPlugin extends Plugin {
 	settings: MdblistSettings = DEFAULT_SETTINGS;
@@ -70,7 +71,7 @@ export default class MdblistSyncPlugin extends Plugin {
 			if (!controller.signal.aborted) new Notice(`MDBList: sync done. ${summary}.`);
 		} catch (error) {
 			if (!controller.signal.aborted) {
-				new Notice(`MDBList: sync failed. ${error instanceof Error ? error.message : "Unexpected error."}`, 10000);
+				new Notice(`MDBList: sync failed. ${describeError(error)}`, 10000);
 			}
 		} finally {
 			this.syncController = undefined;
