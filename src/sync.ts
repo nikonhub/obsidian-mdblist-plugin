@@ -1,5 +1,5 @@
-import type { App, TFile } from "obsidian";
-import { Notice, TFolder, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml } from "obsidian";
+import type { App, TAbstractFile } from "obsidian";
+import { Notice, TFile, TFolder, Vault, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml } from "obsidian";
 import type { Buckets, MdblistApi } from "./api.ts";
 import { compileFileName } from "./filename.ts";
 import { ItemCollection, aliases, primaryId } from "./media.ts";
@@ -131,10 +131,12 @@ async function planNotes(
 	};
 	const updates: SyncPlan["updates"] = [];
 	const creates: SyncPlan["creates"] = [];
+	// Only the sync folder is read: notes are matched and created there, nowhere else.
+	const folderFiles = filesInFolder(app, root);
 	// Desktop file systems are usually case-insensitive while vault lookups are not,
 	// so `Dune.md` must not be planned next to an existing `dune.md`.
-	const takenPaths = new Set(app.vault.getAllLoadedFiles().map((file) => file.path.toLowerCase()));
-	const notes = await indexNotes(app, root, signal);
+	const takenPaths = new Set(folderFiles.map((file) => file.path.toLowerCase()));
+	const notes = await indexNotes(app, folderFiles, signal);
 	const byAlias = new Map<string, Set<ManagedNote>>();
 	for (const note of notes) {
 		for (const key of noteAliases(note.frontmatter)) {
@@ -337,12 +339,23 @@ function inSyncFolder(path: string, root: string): boolean {
 	return root === "" || path.startsWith(`${root}/`);
 }
 
+/** Files and folders inside the sync folder, without the folder itself. */
+function filesInFolder(app: App, root: string): TAbstractFile[] {
+	const folder = root === "" ? app.vault.getRoot() : app.vault.getFolderByPath(root);
+	if (!folder) return [];
+	const files: TAbstractFile[] = [];
+	Vault.recurseChildren(folder, (file) => {
+		if (file !== folder) files.push(file);
+	});
+	return files;
+}
+
 /** Notes previously created by the plugin, recognized by their `mdblist_id` property. */
-async function indexNotes(app: App, root: string, signal: AbortSignal): Promise<ManagedNote[]> {
+async function indexNotes(app: App, files: TAbstractFile[], signal: AbortSignal): Promise<ManagedNote[]> {
 	const notes: ManagedNote[] = [];
-	for (const file of app.vault.getMarkdownFiles()) {
+	for (const file of files) {
 		signal.throwIfAborted();
-		if (!inSyncFolder(file.path, root)) continue;
+		if (!(file instanceof TFile) || file.extension !== "md") continue;
 		const frontmatter = await readFrontmatter(app, file);
 		if (frontmatter && frontmatter[ID_PROP] !== undefined && frontmatter[ID_PROP] !== null) {
 			notes.push({ file, frontmatter });

@@ -7,6 +7,14 @@ import { MdblistApi } from "./api.ts";
 
 const mockUrl = "data:text/javascript," + encodeURIComponent(`
 	export class TFolder {}
+	// The mock vault uses plain objects: anything without children is a file.
+	export class TFile { static [Symbol.hasInstance](value) { return typeof value?.path === "string" && !("children" in value); } }
+	export class Vault {
+		static recurseChildren(folder, cb) {
+			cb(folder);
+			for (const child of folder.children ?? []) Vault.recurseChildren(child, cb);
+		}
+	}
 	export class Notice { setMessage() {} hide() {} }
 	export const normalizePath = (path) => path;
 	export const getFrontMatterInfo = () => ({ exists: false });
@@ -33,18 +41,23 @@ function syncOptions(request: ConstructorParameters<typeof MdblistApi>[1]) {
 }
 
 function mockVault({ duplicateNote = false, failCreate = (_path: string): boolean => false } = {}) {
-	const file = { path: "Movies/Renamed.md", body: "A personal review" };
+	const file = { path: "Movies/Renamed.md", extension: "md", body: "A personal review" };
 	const created: { path: string; body: string }[] = [];
 	const frontmatter = {
 		mdblist_id: "movie-tmdb-1", tmdb_id: 1, type: "movie", title: "A movie", watchlist: false, custom: "keep",
 	};
-	const duplicate = { path: "Movies/Copy.md" };
+	const duplicate = { path: "Movies/Copy.md", extension: "md" };
 	const files = duplicateNote ? [file, duplicate] : [file];
+	const folder = { path: "Movies", children: files };
+	// A note outside the sync folder must never be read.
+	const outside = { path: "Journal/Private.md", extension: "md" };
+	const root = { path: "/", children: [folder, { path: "Journal", children: [outside] }] };
 	let writes = 0;
+	const reads: string[] = [];
 	const app = {
 		vault: {
-			getMarkdownFiles: () => files,
-			getAllLoadedFiles: () => files,
+			getRoot: () => root,
+			getFolderByPath: (path: string) => (path === "Movies" ? folder : null),
 			getAbstractFileByPath: (path: string) => files.find((f) => f.path === path) ?? null,
 			getFileByPath: (path: string) => files.find((f) => f.path === path) ?? null,
 			createFolder: async () => undefined,
@@ -54,7 +67,11 @@ function mockVault({ duplicateNote = false, failCreate = (_path: string): boolea
 			},
 		},
 		metadataCache: {
-			getFileCache: (f: unknown) => ({ frontmatter: f === file ? frontmatter : { mdblist_id: "tt1", imdb_id: "tt1" } }),
+			getFileCache: (f: unknown) => {
+				reads.push((f as { path: string }).path);
+				if (f === outside) return {};
+				return { frontmatter: f === file ? frontmatter : { mdblist_id: "tt1", imdb_id: "tt1" } };
+			},
 		},
 		fileManager: {
 			processFrontMatter: async (_file: unknown, update: (props: typeof frontmatter) => void) => {
@@ -63,7 +80,7 @@ function mockVault({ duplicateNote = false, failCreate = (_path: string): boolea
 			},
 		},
 	} as unknown as App;
-	return { app, file, frontmatter, created, writes: () => writes };
+	return { app, file, frontmatter, created, reads, writes: () => writes };
 }
 
 test("a bad second page leaves existing notes untouched", async () => {
@@ -91,6 +108,7 @@ test("repeat syncs preserve user edits even if a known item lacks a title", asyn
 	assert.equal(vault.frontmatter.title, "A movie");
 	assert.equal(vault.frontmatter.custom, "keep");
 	assert.equal(vault.file.body, "A personal review");
+	assert.ok(!vault.reads.includes("Journal/Private.md"), "notes outside the sync folder are never read");
 });
 
 test("preview counts intended writes and cancellation leaves the vault unchanged", async () => {

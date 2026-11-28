@@ -47,7 +47,7 @@ rated_at: 2025-10-21
 
 ## Install
 
-You need Obsidian **1.11.4 or newer** and an MDBList account with an API key. [MDBList API access and quotas](https://docs.mdblist.com/docs/api)
+You need Obsidian **1.13.0 or newer** and an MDBList account with an API key. [MDBList API access and quotas](https://docs.mdblist.com/docs/api)
 
 1. In Obsidian, open **Settings → Community plugins** and select **Browse**.
 2. Search for **MDBList Sync**, select **Install**, then **Enable**.

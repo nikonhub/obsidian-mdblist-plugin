@@ -1,5 +1,5 @@
-import { AbstractInputSuggest, Notice, PluginSettingTab, SecretComponent, Setting } from "obsidian";
-import type { App, TFolder } from "obsidian";
+import { Notice, PluginSettingTab, SecretComponent } from "obsidian";
+import type { App, Setting, SettingDefinitionControl, SettingDefinitionItem } from "obsidian";
 import { describeError } from "./errors.ts";
 import { compileFileName } from "./filename.ts";
 import type MdblistSyncPlugin from "./main.ts";
@@ -46,216 +46,176 @@ function withCode(text: string): DocumentFragment {
 	});
 }
 
-class FolderSuggest extends AbstractInputSuggest<TFolder> {
-	constructor(app: App, private readonly inputEl: HTMLInputElement) {
-		super(app, inputEl);
-	}
+type ToggleKey = "syncWatchlist" | "syncLists" | "syncWatched" | "syncRatings" | "organizeByType" | "extraMetadata";
 
-	getSuggestions(query: string): TFolder[] {
-		const needle = query.toLowerCase();
-		return this.app.vault
-			.getAllFolders()
-			.filter((folder) => folder.path.toLowerCase().includes(needle))
-			.slice(0, 50);
-	}
-
-	renderSuggestion(folder: TFolder, el: HTMLElement): void {
-		el.setText(folder.path);
-	}
-
-	selectSuggestion(folder: TFolder): void {
-		this.setValue(folder.path);
-		this.inputEl.trigger("input");
-		this.close();
-	}
-}
+const FILE_NAME_HELP =
+	"Use `{{title}}`, `{{year}}`, `{{type}}`, or `{{imdb}}`. Chain Liquid filters as in `{{title | slugify | truncate: 80}}`. Applies to new notes.";
 
 export class MdblistSettingTab extends PluginSettingTab {
-	private folderSuggest?: FolderSuggest;
-	private visible = false;
 	constructor(app: App, private readonly plugin: MdblistSyncPlugin) {
 		super(app, plugin);
 	}
 
-	hide(): void {
-		this.visible = false;
-		this.folderSuggest?.close();
-		this.folderSuggest = undefined;
+	getControlValue(key: string): unknown {
+		return this.plugin.settings[key as keyof MdblistSettings];
 	}
 
-	display(): void {
-		this.folderSuggest?.close();
-		this.visible = true;
-		const { containerEl } = this;
+	async setControlValue(key: string, value: unknown): Promise<void> {
 		const { settings } = this.plugin;
-		containerEl.empty();
+		if (key === "fileNameTemplate" && typeof value === "string") value = value.trim() || DEFAULT_SETTINGS.fileNameTemplate;
+		if (key === "language" && typeof value === "string") value = value.trim();
+		Object.assign(settings, { [key]: value });
+		await this.plugin.saveSettings();
+	}
 
-		new Setting(containerEl)
-			.setName("API key")
-			.setDesc(
-				createFragment((frag) => {
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		const { settings } = this.plugin;
+		const listsVisible = (): boolean => this.plugin.settings.syncLists;
+
+		return [
+			{
+				name: "API key",
+				desc: createFragment((frag) => {
 					frag.appendText("Select or add a secret using the key from ");
 					frag.createEl("a", { text: "mdblist.com/preferences", href: "https://mdblist.com/preferences/" });
 					frag.appendText(".");
 				}),
-			)
-			.addComponent((el) => new SecretComponent(this.app, el)
-				.setValue(settings.secretId)
-				.onChange(async (value) => {
-					settings.secretId = value ?? "";
-					await this.plugin.saveSettings();
-				}))
-			.addButton((button) =>
-				button.setButtonText("Test").onClick(async () => {
-					button.setDisabled(true);
-					try {
-						const user = await this.plugin.createApi().getUser();
-						const quota =
-							user.api_requests !== undefined && user.api_requests_count !== undefined
-								? ` (${user.api_requests_count}/${user.api_requests} requests used today)`
-								: "";
-						new Notice(`MDBList: connected as ${user.username ?? user.name ?? "unknown"}${quota}`);
-					} catch (error) {
-						new Notice(`MDBList: ${describeError(error)}`);
-					} finally {
-						button.setDisabled(false);
-					}
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName("Sync folder")
-			.setDesc("Notes are created here. The folder is created if it does not exist.")
-			.addText((text) => {
-				this.folderSuggest = new FolderSuggest(this.app, text.inputEl);
-				text.setPlaceholder("MDBList")
-					.setValue(settings.folder)
-					.onChange(async (value) => {
-						settings.folder = value;
-						await this.plugin.saveSettings();
-					});
-			});
-
-		new Setting(containerEl)
-			.setName("Sync now")
-			.setDesc(
-				settings.lastSync
+				aliases: ["mdblist", "token"],
+				render: (setting) => {
+					setting
+						.addComponent((el) => new SecretComponent(this.app, el)
+							.setValue(this.plugin.settings.secretId)
+							.onChange(async (value) => {
+								this.plugin.settings.secretId = value ?? "";
+								await this.plugin.saveSettings();
+							}))
+						.addButton((button) =>
+							button.setButtonText("Test").onClick(async () => {
+								button.setDisabled(true);
+								try {
+									const user = await this.plugin.createApi().getUser();
+									const quota =
+										user.api_requests !== undefined && user.api_requests_count !== undefined
+											? ` (${user.api_requests_count}/${user.api_requests} requests used today)`
+											: "";
+									new Notice(`MDBList: connected as ${user.username ?? user.name ?? "unknown"}${quota}`);
+								} catch (error) {
+									new Notice(`MDBList: ${describeError(error)}`);
+								} finally {
+									button.setDisabled(false);
+								}
+							}),
+						);
+				},
+			},
+			{
+				name: "Sync folder",
+				desc: "Notes are created here. The folder is created if it does not exist.",
+				control: { type: "folder", key: "folder", placeholder: "MDBList", includeRoot: true },
+			},
+			{
+				name: "Sync now",
+				desc: settings.lastSync
 					? `Last sync: ${new Date(settings.lastSync.at).toLocaleString()} (${settings.lastSync.summary})`
 					: "Never synced. Syncing is manual: use this button, the ribbon icon or the command.",
-			)
-			.addButton((button) =>
-				button
-					.setButtonText("Sync")
-					.setCta()
-					.onClick(async () => {
-						await this.plugin.sync();
-						if (this.visible) this.display();
-					}),
-			);
-
-		new Setting(containerEl).setName("What to sync").setHeading();
-
-		this.addToggle("Watchlist", "Adds a `watchlist` property.", "syncWatchlist");
-		this.addToggle("My lists", "Adds a `lists` property with the names of the lists containing the title.", "syncLists", true);
-
-		if (settings.syncLists) {
-			new Setting(containerEl)
-				.setName("Lists")
-				.setDesc(
-					settings.knownLists.length > 0
-						? "Untick the lists you do not want. New lists are synced by default."
-						: "All your lists are synced. Load them to pick which ones.",
-				)
-				.addButton((button) =>
-					button.setButtonText(settings.knownLists.length > 0 ? "Reload" : "Load lists").onClick(async () => {
-						try {
-							const lists = await this.plugin.createApi().getLists();
-							settings.knownLists = lists.map(({ id, name }) => ({ id, name }));
-							await this.plugin.saveSettings();
-							if (this.visible) this.display();
-						} catch (error) {
-							new Notice(`MDBList: ${describeError(error)}`);
-						}
-					}),
-				);
-
-			for (const list of settings.knownLists) {
-				new Setting(containerEl)
-					.setName(list.name)
-					.setClass("mdblist-sync-list")
-					.addToggle((toggle) =>
-						toggle.setValue(!settings.excludedListIds.includes(list.id)).onChange(async (enabled) => {
-							const excluded = new Set(settings.excludedListIds);
-							if (enabled) excluded.delete(list.id);
-							else excluded.add(list.id);
-							settings.excludedListIds = [...excluded];
-							await this.plugin.saveSettings();
-						}),
+				render: (setting) => {
+					setting.addButton((button) =>
+						button
+							.setButtonText("Sync")
+							.setCta()
+							.onClick(async () => {
+								await this.plugin.sync();
+								// Refreshes the "Last sync" description.
+								this.update();
+							}),
 					);
-			}
-		}
-
-		this.addToggle("Watched history", "Adds `watched` and `watched_at` properties. Movies and shows only.", "syncWatched");
-		this.addToggle("Ratings", "Adds `rating` and `rated_at` properties.", "syncRatings");
-
-		new Setting(containerEl).setName("Notes").setHeading();
-
-		this.addToggle("Separate movies and shows", "Create notes in Movies and Shows subfolders.", "organizeByType");
-
-		const fileNameHelp = "Use {{title}}, {{year}}, {{type}}, or {{imdb}}. Chain Liquid filters as in {{title | slugify | truncate: 80}}. Applies to new notes.";
-		const fileName = new Setting(containerEl)
-			.setName("File name")
-			.setDesc(fileNameHelp)
-			.addText((text) =>
-				text
-					.setPlaceholder(DEFAULT_SETTINGS.fileNameTemplate)
-					.setValue(settings.fileNameTemplate)
-					.onChange(async (value) => {
-						const template = value.trim() || DEFAULT_SETTINGS.fileNameTemplate;
-						try {
-							compileFileName(template);
-						} catch (error) {
-							// Keep the last valid template saved until this one parses.
-							fileName.setDesc(`Invalid template: ${describeError(error)}`);
-							fileName.descEl.addClass("mod-warning");
-							return;
-						}
-						fileName.setDesc(fileNameHelp);
-						fileName.descEl.removeClass("mod-warning");
-						settings.fileNameTemplate = template;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		this.addToggle("Poster, genres and description", "Fetch extra metadata for watchlist and list items.", "extraMetadata");
-
-		new Setting(containerEl)
-			.setName("Language")
-			.setDesc("Language code for titles and descriptions, like fr or pt-BR. Leave empty for English.")
-			.addText((text) =>
-				text.setValue(settings.language).onChange(async (value) => {
-					settings.language = value.trim();
-					await this.plugin.saveSettings();
-				}),
-			);
-
+				},
+			},
+			{
+				type: "group",
+				heading: "What to sync",
+				items: [
+					toggle("Watchlist", "Adds a `watchlist` property.", "syncWatchlist"),
+					toggle("My lists", "Adds a `lists` property with the names of the lists containing the title.", "syncLists"),
+					{
+						name: "Lists",
+						desc: settings.knownLists.length > 0
+							? "Untick the lists you do not want. New lists are synced by default."
+							: "All your lists are synced. Load them to pick which ones.",
+						visible: listsVisible,
+						render: (setting) => {
+							setting.addButton((button) =>
+								button.setButtonText(settings.knownLists.length > 0 ? "Reload" : "Load lists").onClick(async () => {
+									button.setDisabled(true);
+									try {
+										const lists = await this.plugin.createApi().getLists();
+										this.plugin.settings.knownLists = lists.map(({ id, name }) => ({ id, name }));
+										await this.plugin.saveSettings();
+										// The list rows come from the definitions, so rebuild them.
+										this.update();
+									} catch (error) {
+										new Notice(`MDBList: ${describeError(error)}`);
+									} finally {
+										button.setDisabled(false);
+									}
+								}),
+							);
+						},
+					},
+					...settings.knownLists.map((list) => ({
+						name: list.name,
+						visible: listsVisible,
+						render: (setting: Setting) => {
+							setting.setClass("mdblist-sync-list").addToggle((toggle) =>
+								toggle.setValue(!this.plugin.settings.excludedListIds.includes(list.id)).onChange(async (enabled) => {
+									const excluded = new Set(this.plugin.settings.excludedListIds);
+									if (enabled) excluded.delete(list.id);
+									else excluded.add(list.id);
+									this.plugin.settings.excludedListIds = [...excluded];
+									await this.plugin.saveSettings();
+								}),
+							);
+						},
+					})),
+					toggle("Watched history", "Adds `watched` and `watched_at` properties. Movies and shows only.", "syncWatched"),
+					toggle("Ratings", "Adds `rating` and `rated_at` properties.", "syncRatings"),
+				],
+			},
+			{
+				type: "group",
+				heading: "Notes",
+				items: [
+					toggle("Separate movies and shows", "Create notes in Movies and Shows subfolders.", "organizeByType"),
+					{
+						name: "File name",
+						desc: withCode(FILE_NAME_HELP),
+						aliases: ["template", "filename"],
+						control: {
+							type: "text",
+							key: "fileNameTemplate",
+							placeholder: DEFAULT_SETTINGS.fileNameTemplate,
+							// An invalid template is not saved, so the last valid one keeps working.
+							validate: (value) => {
+								try {
+									compileFileName(value.trim() || DEFAULT_SETTINGS.fileNameTemplate);
+								} catch (error) {
+									return `Invalid template: ${describeError(error)}`;
+								}
+							},
+						},
+					},
+					toggle("Poster, genres and description", "Fetch extra metadata for watchlist and list items.", "extraMetadata"),
+					{
+						name: "Language",
+						desc: "Language code for titles and descriptions, like fr or pt-BR. Leave empty for English.",
+						control: { type: "text", key: "language" },
+					},
+				],
+			},
+		];
 	}
+}
 
-	private addToggle(
-		name: string,
-		desc: string,
-		key: "syncWatchlist" | "syncLists" | "syncWatched" | "syncRatings" | "organizeByType" | "extraMetadata",
-		redraw = false,
-	): void {
-		new Setting(this.containerEl)
-			.setName(name)
-			.setDesc(withCode(desc))
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings[key]).onChange(async (value) => {
-					this.plugin.settings[key] = value;
-					await this.plugin.saveSettings();
-					if (redraw && this.visible) this.display();
-				}),
-			);
-	}
+function toggle(name: string, desc: string, key: ToggleKey): SettingDefinitionControl {
+	return { name, desc: withCode(desc), control: { type: "toggle", key } };
 }

@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-mdblist-sync",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Sync your MDBList watchlist, lists, watched history and ratings into Obsidian notes.",
 	"main": "main.js",
 	"type": "module",

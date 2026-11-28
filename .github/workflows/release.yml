@@ -8,6 +8,9 @@ on:
 
 permissions:
   contents: write
+  # Both are needed to sign and store build provenance attestations.
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -33,6 +36,15 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+      # Lets anyone check the assets came from this workflow:
+      # gh attestation verify main.js --repo nikonhub/obsidian-mdblist-plugin
+      - uses: actions/attest@v4
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
 
       - name: Create draft release
         env:
