@@ -2,6 +2,7 @@ import { Liquid } from "liquidjs";
 import { primaryId } from "./media.ts";
 import type { MediaItem } from "./media.ts";
 
+// eslint-disable-next-line no-control-regex -- control characters are invalid in file names.
 const ILLEGAL_FILENAME_CHARS = /[\u0000-\u001f\u007f\\/:*?"<>|#^[\]]/g;
 
 export function compileFileName(template: string): (item: MediaItem) => string {
@@ -12,7 +13,7 @@ export function compileFileName(template: string): (item: MediaItem) => string {
 	const parsed = liquid.parse(template);
 	return (item) => {
 		const { title, year, type, imdb } = item;
-		const rendered: string = liquid.renderSync(parsed, { title, year, type, imdb });
+		const rendered = String(liquid.renderSync(parsed, { title, year, type, imdb }));
 		const name = rendered
 			.replace(/\(\s*\)|\[\s*\]/g, "")
 			.replace(ILLEGAL_FILENAME_CHARS, " ")

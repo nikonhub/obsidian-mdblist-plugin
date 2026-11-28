@@ -7,7 +7,8 @@
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
-		"test": "node --test src/*.test.ts"
+		"test": "node --test src/*.test.ts",
+		"lint": "eslint ."
 	},
 	"keywords": [
 		"obsidian",
@@ -17,9 +18,12 @@
 	"devDependencies": {
 		"@types/node": "^26.6.5",
 		"esbuild": "^0.28.2",
+		"eslint": "^10.16.0",
+		"eslint-plugin-obsidianmd": "^0.6.0",
 		"obsidian": "^1.14.4",
 		"tslib": "^2.8.1",
-		"typescript": "^7.0.2"
+		"typescript": "^6.0.3",
+		"typescript-eslint": "^8.74.0"
 	},
 	"dependencies": {
 		"liquidjs": "^10.30.1"

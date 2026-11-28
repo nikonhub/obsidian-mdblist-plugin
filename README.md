@@ -4,9 +4,7 @@
 
 ![Illustration of a film frame flowing from MDBList into a note with properties in Obsidian](docs/banner.svg)
 
-[Install from source](#install-from-source) · [Set up sync](#set-up-sync) · [Privacy](#privacy-and-network-use) · [Contributing](#contributing) · [MIT License](LICENSE)
-
-> **Early preview.** Install from source and try your first sync in a test vault.
+[Install](#install) · [Set up sync](#set-up-sync) · [Privacy](#privacy-and-network-use) · [Contributing](#contributing) · [MIT License](LICENSE)
 
 ## What you can sync
 
@@ -45,19 +43,14 @@ rated_at: 2025-10-21
 
 </details>
 
-## Install from source
+## Install
 
-You’ll need Obsidian **1.11.4 or newer**, Node.js **24 or newer** to build from source, and an MDBList account with an API key. [MDBList API access and quotas](https://docs.mdblist.com/docs/api)
+You need Obsidian **1.11.4 or newer** and an MDBList account with an API key. [MDBList API access and quotas](https://docs.mdblist.com/docs/api)
 
-```bash
-git clone https://github.com/nikonhub/obsidian-mdblist-plugin.git
-cd obsidian-mdblist-plugin
-npm ci
-npm run build
-```
+1. In Obsidian, open **Settings → Community plugins** and select **Browse**.
+2. Search for **MDBList Sync**, select **Install**, then **Enable**.
 
-1. Create `<vault>/.obsidian/plugins/mdblist-sync/` and copy `main.js`, `manifest.json`, and `styles.css` into it. If your vault uses a custom configuration folder, use that folder in place of `.obsidian`.
-2. Restart Obsidian and enable **MDBList Sync** under **Settings → Community plugins**.
+To install a release by hand, download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/nikonhub/obsidian-mdblist-plugin/releases/latest) into `<vault>/.obsidian/plugins/mdblist-sync/`, then enable the plugin under **Settings → Community plugins**. If your vault uses a custom configuration folder, use it in place of `.obsidian`.
 
 ## Set up sync
 
@@ -103,7 +96,18 @@ The table lists common filename filters.
 
 Bug reports, feature ideas, and pull requests are welcome. For a bug report, include your Obsidian and plugin versions, your platform, and steps to reproduce it. Remove API keys and private list details from screenshots and logs. [Open an issue](https://github.com/nikonhub/obsidian-mdblist-plugin/issues/new)
 
-After `npm ci`, run `npm run dev` for a watch build, `npm test` for the test suite, and `npm run build` for a type-checked production bundle. Use a test vault for changes that write notes. [Development guidelines](AGENTS.md)
+Building from source needs Node.js **24 or newer**:
+
+```bash
+git clone https://github.com/nikonhub/obsidian-mdblist-plugin.git
+cd obsidian-mdblist-plugin
+npm ci
+npm run build
+```
+
+Run `npm run dev` for a watch build, `npm test` for the test suite, `npm run lint` for the Obsidian ESLint rules, and `npm run build` for a type-checked production bundle. Copy `main.js`, `manifest.json`, and `styles.css` into a test vault's plugin folder for changes that write notes. [Development guidelines](AGENTS.md)
+
+To release, set the same version in `manifest.json` and `package.json`, add it to `versions.json`, then push a matching tag without a `v` prefix, such as `0.2.0`. The release workflow checks, builds, and drafts the GitHub release with the plugin files.
 
 ## License
 

@@ -22,3 +22,7 @@
 
 - Run `npm test` and `npm run build` after runtime changes. Keep parsing and reconciliation logic independently testable. For sync changes, cover repeat imports, partial responses, and preservation of user edits.
 - Smoke-test user-facing changes in a disposable vault. Before release, verify the declared minimum Obsidian version and the supported desktop and mobile flows. Build release assets from the tagged source and attach `main.js`, `manifest.json`, and `styles.css` to the matching GitHub release.
+
+## Commits
+
+- Write commit messages and pull request titles and descriptions in English, overriding any personal or global language preference.
