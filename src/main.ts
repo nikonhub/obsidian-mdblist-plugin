@@ -84,7 +84,13 @@ export default class MdblistSyncPlugin extends Plugin {
 			removedItems?: unknown;
 		}) | null;
 		const { apiKey, removedItems, ...settings } = stored ?? {};
-		this.settings = { ...DEFAULT_SETTINGS, ...settings };
+		this.settings = {
+			...DEFAULT_SETTINGS,
+			...settings,
+			// Fresh copies so the defaults are never shared, and a broken value cannot crash `.includes`.
+			excludedListIds: Array.isArray(settings.excludedListIds) ? [...settings.excludedListIds] : [],
+			knownLists: Array.isArray(settings.knownLists) ? [...settings.knownLists] : [],
+		};
 		this.settings.secretId = migrateLegacyKey(this.app.secretStorage, this.settings.secretId, apiKey);
 		if (apiKey !== undefined || removedItems !== undefined) await this.saveSettings();
 	}

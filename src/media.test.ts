@@ -62,3 +62,17 @@ test("keeps a movie and a show with the same tmdb id apart", () => {
 	collection.upsert({ id: 1, title: "B" }, "show");
 	assert.equal(collection.items.length, 2);
 });
+
+test("an item carrying both ids merges entries first seen under each id", () => {
+	const collection = new ItemCollection();
+	collection.upsert({ movie: { title: "Dune", ids: { imdb: "tt1160419" } } }, "movie")?.lists.push("Sci-fi");
+	const tmdbOnly = collection.upsert({ movie: { ids: { tmdb: 438631 } } }, "movie");
+	assert.ok(tmdbOnly);
+	tmdbOnly.watchlist = true;
+	assert.equal(collection.items.length, 2);
+	const merged = collection.upsert({ movie: { ids: { imdb: "tt1160419", tmdb: 438631 } } }, "movie");
+	assert.equal(collection.items.length, 1);
+	assert.equal(collection.items[0], merged);
+	assert.deepEqual([merged?.title, merged?.lists, merged?.watchlist], ["Dune", ["Sci-fi"], true]);
+	assert.equal(collection.upsert({ movie: { ids: { tmdb: 438631 } } }, "movie"), merged);
+});

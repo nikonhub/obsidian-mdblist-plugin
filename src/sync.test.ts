@@ -32,21 +32,30 @@ function syncOptions(request: ConstructorParameters<typeof MdblistApi>[1]) {
 	return { api: new MdblistApi("test", request), signal: new AbortController().signal, confirm: async () => true };
 }
 
-function mockVault() {
+function mockVault({ duplicateNote = false, failCreate = (_path: string): boolean => false } = {}) {
 	const file = { path: "Movies/Renamed.md", body: "A personal review" };
 	const created: { path: string; body: string }[] = [];
 	const frontmatter = {
 		mdblist_id: "movie-tmdb-1", tmdb_id: 1, type: "movie", title: "A movie", watchlist: false, custom: "keep",
 	};
+	const duplicate = { path: "Movies/Copy.md" };
+	const files = duplicateNote ? [file, duplicate] : [file];
 	let writes = 0;
 	const app = {
 		vault: {
-			getMarkdownFiles: () => [file],
-			getAbstractFileByPath: (path: string) => path === file.path ? file : null,
-			getFileByPath: (path: string) => path === file.path ? file : null,
-			create: async (path: string, body: string) => { created.push({ path, body }); },
+			getMarkdownFiles: () => files,
+			getAllLoadedFiles: () => files,
+			getAbstractFileByPath: (path: string) => files.find((f) => f.path === path) ?? null,
+			getFileByPath: (path: string) => files.find((f) => f.path === path) ?? null,
+			createFolder: async () => undefined,
+			create: async (path: string, body: string) => {
+				if (failCreate(path)) throw new Error("File already exists.");
+				created.push({ path, body });
+			},
 		},
-		metadataCache: { getFileCache: () => ({ frontmatter }) },
+		metadataCache: {
+			getFileCache: (f: unknown) => ({ frontmatter: f === file ? frontmatter : { mdblist_id: "tt1", imdb_id: "tt1" } }),
+		},
 		fileManager: {
 			processFrontMatter: async (_file: unknown, update: (props: typeof frontmatter) => void) => {
 				writes++;
@@ -167,4 +176,49 @@ test("an invalid filename filter stops sync before requesting items", async () =
 	const options = syncOptions(async () => assert.fail("a template error should prevent requests"));
 	await assert.rejects(runSync(vault.app, { ...settings, fileNameTemplate: "{{title|oops}}" }, options), /undefined filter: oops/);
 	assert.equal(vault.writes(), 0);
+});
+
+test("descriptions keep ordinary punctuation readable in the source", async () => {
+	const vault = mockVault();
+	const options = syncOptions(async () => ({
+		status: 200, headers: {},
+		text: JSON.stringify({ movies: [{ id: 2, title: "New", description: "It's a story about a man, his dog. 50% <b>#1</b>" }], shows: [] }),
+	}));
+	await runSync(vault.app, { ...settings, folder: "" }, options);
+	assert.ok(vault.created[0]?.body.includes(String.raw`It's a story about a man, his dog. 50\% \<b\>\#1\</b\>`));
+});
+
+test("new note paths avoid existing files that differ only by case", async () => {
+	const vault = mockVault();
+	const options = syncOptions(async () => ({
+		status: 200, headers: {}, text: JSON.stringify({ movies: [{ id: 2, title: "renamed" }], shows: [] }),
+	}));
+	await runSync(vault.app, settings, options);
+	assert.equal(vault.created[0]?.path, "Movies/renamed [movie-tmdb-2].md");
+});
+
+test("a failed note creation is skipped and the remaining notes are still created", async () => {
+	const vault = mockVault({ failCreate: (path) => path === "First.md" });
+	const options = syncOptions(async () => ({
+		status: 200, headers: {},
+		text: JSON.stringify({ movies: [{ id: 2, title: "First" }, { id: 3, title: "Second" }], shows: [] }),
+	}));
+	const result = await runSync(vault.app, { ...settings, folder: "" }, options);
+	assert.equal(result?.created, 1);
+	assert.equal(result?.skipped, 1);
+	assert.deepEqual(vault.created.map((c) => c.path), ["Second.md"]);
+});
+
+test("an item matching several notes is skipped and neither note is cleared", async () => {
+	const vault = mockVault({ duplicateNote: true });
+	vault.frontmatter.watchlist = true;
+	const options = syncOptions(async () => ({
+		status: 200, headers: {},
+		text: JSON.stringify({ movies: [{ id: 1, imdb_id: "tt1", title: "A movie" }], shows: [] }),
+	}));
+	const result = await runSync(vault.app, settings, options);
+	assert.equal(result?.skipped, 1);
+	assert.equal(result?.cleared, 0);
+	assert.equal(vault.writes(), 0);
+	assert.equal(vault.created.length, 0);
 });

@@ -1,6 +1,7 @@
 import { AbstractInputSuggest, Notice, PluginSettingTab, SecretComponent, Setting } from "obsidian";
 import type { App, TFolder } from "obsidian";
 import { describeError } from "./errors.ts";
+import { compileFileName } from "./filename.ts";
 import type MdblistSyncPlugin from "./main.ts";
 
 export interface MdblistSettings {
@@ -201,15 +202,27 @@ export class MdblistSettingTab extends PluginSettingTab {
 
 		this.addToggle("Separate movies and shows", "Create notes in Movies and Shows subfolders.", "organizeByType");
 
-		new Setting(containerEl)
+		const fileNameHelp = "Use {{title}}, {{year}}, {{type}}, or {{imdb}}. Chain Liquid filters as in {{title | slugify | truncate: 80}}. Applies to new notes.";
+		const fileName = new Setting(containerEl)
 			.setName("File name")
-			.setDesc("Use {{title}}, {{year}}, {{type}}, or {{imdb}}. Chain Liquid filters as in {{title | slugify | truncate: 80}}. Applies to new notes.")
+			.setDesc(fileNameHelp)
 			.addText((text) =>
 				text
 					.setPlaceholder(DEFAULT_SETTINGS.fileNameTemplate)
 					.setValue(settings.fileNameTemplate)
 					.onChange(async (value) => {
-						settings.fileNameTemplate = value.trim() || DEFAULT_SETTINGS.fileNameTemplate;
+						const template = value.trim() || DEFAULT_SETTINGS.fileNameTemplate;
+						try {
+							compileFileName(template);
+						} catch (error) {
+							// Keep the last valid template saved until this one parses.
+							fileName.setDesc(`Invalid template: ${describeError(error)}`);
+							fileName.descEl.addClass("mod-warning");
+							return;
+						}
+						fileName.setDesc(fileNameHelp);
+						fileName.descEl.removeClass("mod-warning");
+						settings.fileNameTemplate = template;
 						await this.plugin.saveSettings();
 					}),
 			);

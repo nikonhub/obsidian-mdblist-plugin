@@ -131,20 +131,32 @@ async function planNotes(
 	};
 	const updates: SyncPlan["updates"] = [];
 	const creates: SyncPlan["creates"] = [];
-	const plannedPaths = new Set<string>();
+	// Desktop file systems are usually case-insensitive while vault lookups are not,
+	// so `Dune.md` must not be planned next to an existing `dune.md`.
+	const takenPaths = new Set(app.vault.getAllLoadedFiles().map((file) => file.path.toLowerCase()));
 	const notes = await indexNotes(app, root, signal);
-	const byAlias = new Map<string, ManagedNote>();
+	const byAlias = new Map<string, Set<ManagedNote>>();
 	for (const note of notes) {
-		for (const key of noteAliases(note.frontmatter)) byAlias.set(key, note);
+		for (const key of noteAliases(note.frontmatter)) {
+			const owners = byAlias.get(key) ?? new Set<ManagedNote>();
+			owners.add(note);
+			byAlias.set(key, owners);
+		}
 	}
 
 	const matched = new Set<ManagedNote>();
 	for (const item of items) {
-		const note = aliases(item.type, item)
-			.map((key) => byAlias.get(key))
-			.find((n) => n !== undefined);
+		const candidates = new Set(aliases(item.type, item).flatMap((key) => [...byAlias.get(key) ?? []]));
 		const props = { ...staticProps(item), ...dynamicProps(item, settings) };
 
+		if (candidates.size > 1) {
+			// Several notes claim this title: updating one would be arbitrary, and
+			// leaving them unmatched would clear their source properties.
+			for (const note of candidates) matched.add(note);
+			result.skipped++;
+			continue;
+		}
+		const [note] = candidates;
 		if (note) {
 			matched.add(note);
 			if (propsChanged(note.frontmatter, props)) updates.push({ note, props, cleared: false });
@@ -156,12 +168,12 @@ async function planNotes(
 			result.missingTitle++;
 			continue;
 		}
-		const path = newNotePath(app, settings, root, item, formatName(item), plannedPaths);
+		const path = newNotePath(settings, root, item, formatName(item), takenPaths);
 		if (!path) {
 			result.skipped++;
 			continue;
 		}
-		plannedPaths.add(path.toLowerCase());
+		takenPaths.add(path.toLowerCase());
 		creates.push({ path, item, props });
 	}
 
@@ -213,8 +225,14 @@ async function applyPlan(app: App, plan: SyncPlan, root: string, signal: AbortSi
 			result.skipped++;
 			continue;
 		}
-		await app.vault.create(path, noteContent(item, props));
-		result.created++;
+		try {
+			await app.vault.create(path, noteContent(item, props));
+			result.created++;
+		} catch {
+			// A conflicting file appeared, or the file system rejected the name.
+			// Skip this note and keep creating the others.
+			result.skipped++;
+		}
 	}
 	return result;
 }
@@ -265,13 +283,19 @@ function noteContent(item: MediaItem, props: Props): string {
 
 	const body: string[] = [];
 	if (item.poster) body.push(`![poster|300](<${item.poster}>)`);
-	if (item.description) body.push(item.description.replace(/[!-/:-@[-`{-~]/g, "\\$&"));
+	if (item.description) body.push(escapeMarkdown(item.description));
 	if (item.imdb) body.push(`[IMDb](https://www.imdb.com/title/${item.imdb}/)`);
 	return `---\n${stringifyYaml(frontmatter)}---\n\n${body.join("\n\n")}\n`;
 }
 
+/** Escapes only the characters that can start Markdown or Obsidian syntax, so the source stays readable. */
+function escapeMarkdown(text: string): string {
+	return text.replace(/[[\]!#*_`<>|\\~=^%$]/g, "\\$&");
+}
+
+/** `takenPaths` holds lowercase vault paths, existing and planned. */
 function newNotePath(
-	app: App, settings: MdblistSettings, root: string, item: MediaItem, name: string, plannedPaths: Set<string>,
+	settings: MdblistSettings, root: string, item: MediaItem, name: string, takenPaths: Set<string>,
 ): string | null {
 	const subfolder = settings.organizeByType ? (item.type === "movie" ? "Movies" : "Shows") : "";
 	const folder = [root, subfolder].filter((part) => part !== "").join("/");
@@ -279,7 +303,7 @@ function newNotePath(
 	const candidates = [name, `${name} [${primaryId(item)}]`];
 	for (const candidate of candidates) {
 		const path = normalizePath(folder ? `${folder}/${candidate}.md` : `${candidate}.md`);
-		if (!plannedPaths.has(path.toLowerCase()) && !app.vault.getAbstractFileByPath(path)) return path;
+		if (!takenPaths.has(path.toLowerCase())) return path;
 	}
 	return null;
 }

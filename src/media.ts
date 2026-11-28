@@ -123,17 +123,37 @@ export class ItemCollection {
 		const parsed = parseItem(raw, type);
 		if (!parsed) return null;
 
-		const keys = aliases(type, parsed);
-		let item = keys.map((k) => this.byAlias.get(k)).find((i) => i !== undefined);
+		// An item can bridge entries seen earlier under different ids (one with only an
+		// IMDb id, another with only a TMDB id): fold them all into the first one.
+		const matches = [...new Set(aliases(type, parsed).map((k) => this.byAlias.get(k)).filter((i) => i !== undefined))];
+		let [item] = matches;
 		if (!item) {
 			item = { type, title: "", lists: [], watchlist: false, watched: false };
 			this.items.push(item);
 		}
-		const target = item as unknown as Raw;
-		for (const [key, value] of Object.entries(parsed)) {
-			if (value !== undefined && (target[key] === undefined || target[key] === "")) target[key] = value;
+		for (const other of matches.slice(1)) {
+			mergeInto(item, other);
+			this.items.splice(this.items.indexOf(other), 1);
+			for (const key of aliases(type, other)) this.byAlias.set(key, item);
 		}
+		fillMissing(item, parsed);
 		for (const key of aliases(type, item)) this.byAlias.set(key, item);
 		return item;
 	}
+}
+
+/** Copies fields `target` does not have yet. */
+function fillMissing(target: MediaItem, source: Partial<MediaItem>): void {
+	const raw = target as unknown as Raw;
+	for (const [key, value] of Object.entries(source)) {
+		if (value !== undefined && (raw[key] === undefined || raw[key] === "")) raw[key] = value;
+	}
+}
+
+function mergeInto(target: MediaItem, source: MediaItem): void {
+	const { lists, watchlist, watched, ...rest } = source;
+	fillMissing(target, rest);
+	for (const list of lists) if (!target.lists.includes(list)) target.lists.push(list);
+	target.watchlist ||= watchlist;
+	target.watched ||= watched;
 }
