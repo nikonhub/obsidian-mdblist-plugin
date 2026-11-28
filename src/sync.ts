@@ -1,7 +1,8 @@
 import type { App, TFile } from "obsidian";
 import { Notice, TFolder, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml } from "obsidian";
 import type { Buckets, MdblistApi } from "./api.ts";
-import { ItemCollection, aliases, fileName, primaryId } from "./media.ts";
+import { compileFileName } from "./filename.ts";
+import { ItemCollection, aliases, primaryId } from "./media.ts";
 import type { MediaItem } from "./media.ts";
 import type { MdblistSettings } from "./settings";
 
@@ -40,6 +41,7 @@ export async function runSync(
 ): Promise<SyncResult | null> {
 	const settings = { ...options, excludedListIds: [...options.excludedListIds] };
 	const root = normalizeFolder(settings.folder);
+	const formatName = compileFileName(settings.fileNameTemplate);
 
 	const progress = new Notice("MDBList: fetching…", 0);
 	const hideProgress = () => progress.hide();
@@ -52,7 +54,7 @@ export async function runSync(
 		});
 		signal.throwIfAborted();
 		progress.setMessage("MDBList: preparing preview…");
-		const plan = await planNotes(app, settings, items, root, signal);
+		const plan = await planNotes(app, settings, items, root, signal, formatName);
 		signal.throwIfAborted();
 		hideProgress();
 		if (!await confirm({ ...plan.result, folder: root })) return null;
@@ -120,6 +122,7 @@ interface SyncPlan {
 
 async function planNotes(
 	app: App, settings: MdblistSettings, items: MediaItem[], root: string, signal: AbortSignal,
+	formatName: (item: MediaItem) => string,
 ): Promise<SyncPlan> {
 	const result: SyncResult = { total: items.length, created: 0, updated: 0, unchanged: 0, missingTitle: 0, skipped: 0 };
 	const updates: SyncPlan["updates"] = [];
@@ -149,7 +152,7 @@ async function planNotes(
 			result.missingTitle++;
 			continue;
 		}
-		const path = newNotePath(app, settings, root, item, plannedPaths);
+		const path = newNotePath(app, settings, root, item, formatName(item), plannedPaths);
 		if (!path) {
 			result.skipped++;
 			continue;
@@ -262,12 +265,11 @@ function noteContent(item: MediaItem, props: Props): string {
 }
 
 function newNotePath(
-	app: App, settings: MdblistSettings, root: string, item: MediaItem, plannedPaths: Set<string>,
+	app: App, settings: MdblistSettings, root: string, item: MediaItem, name: string, plannedPaths: Set<string>,
 ): string | null {
 	const subfolder = settings.organizeByType ? (item.type === "movie" ? "Movies" : "Shows") : "";
 	const folder = [root, subfolder].filter((part) => part !== "").join("/");
 
-	const name = fileName(settings.fileNameTemplate, item);
 	const candidates = [name, `${name} [${primaryId(item)}]`];
 	for (const candidate of candidates) {
 		const path = normalizePath(folder ? `${folder}/${candidate}.md` : `${candidate}.md`);

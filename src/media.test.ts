@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ItemCollection, fileName, parseItem, primaryId } from "./media.ts";
+import { ItemCollection, parseItem } from "./media.ts";
 
 const listMovie = {
 	id: 917496,
@@ -61,12 +61,4 @@ test("keeps a movie and a show with the same tmdb id apart", () => {
 	collection.upsert({ id: 1, title: "A" }, "movie");
 	collection.upsert({ id: 1, title: "B" }, "show");
 	assert.equal(collection.items.length, 2);
-});
-
-test("builds safe file names", () => {
-	const base = { type: "movie" as const, lists: [], watchlist: false, watched: false };
-	assert.equal(fileName("{{title}} ({{year}})", { ...base, title: "Face/Off", year: 1997 }), "Face Off (1997)");
-	assert.equal(fileName("{{title}} ({{year}})", { ...base, title: "What If...?" }), "What If");
-	assert.equal(fileName("{{title}}", { ...base, title: "???", imdb: "tt1" }), "tt1");
-	assert.equal(primaryId({ ...base, tmdb: 5 }), "movie-tmdb-5");
 });

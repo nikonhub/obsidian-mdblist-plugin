@@ -72,6 +72,27 @@ npm run build
 - When a title is absent from all selected sources, the plugin keeps its note and updates the properties for enabled sources after a complete sync.
 - The filename template, folder grouping, and note body are applied when a note is created.
 
+### Format filenames
+
+In **Settings → MDBList Sync → File name**, use `{{title}}`, `{{year}}`, `{{type}}`, or `{{imdb}}`. All built-in filters from the bundled version of LiquidJS are available. Chain them with `|` to apply them from left to right. For example, `{{title | slugify}} ({{year}})` gives `back-to-the-future (1985).md`. [LiquidJS filter reference](https://liquidjs.com/filters/overview.html)
+
+The table lists common filename filters.
+
+| Filter | Effect |
+| --- | --- |
+| `downcase` | Convert the value to lowercase. |
+| `upcase` | Convert the value to uppercase. |
+| `capitalize` | Capitalize the first character and lowercase the rest. |
+| `slugify` | Turn a title into a hyphenated slug. `downcase \| slugify: "latin"` gives `ete-a-paris` for `Été à Paris`. |
+| `strip` | Remove leading and trailing whitespace before the next filter. |
+| `normalize_whitespace` | Collapse consecutive whitespace to a single space before the next filter. |
+| `replace: "from", "to"` | Replace every literal occurrence of `from` with `to`. Use `""` as the second argument to remove text. |
+| `replace_first: "from", "to"` | Replace the first occurrence only. |
+| `remove: "text"`, `remove_first: "text"` | Remove every occurrence of the text or just the first. |
+| `prepend: "text"`, `append: "text"` | Add text before or after the value. |
+| `truncate: 80, ""`, `truncatewords: 8, ""` | Shorten the text to a number of characters or words. The empty second argument omits the ellipsis. |
+| `default: "undated"` | Use a fallback for an empty value, such as a missing year. |
+
 ## Privacy and network use
 
 - The plugin makes HTTPS requests to `api.mdblist.com` when you test the connection, load lists, or run a sync. Requests include your API key and the parameters needed to read the selected data. The plugin performs read operations only and keeps your vault contents local.

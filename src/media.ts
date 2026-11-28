@@ -137,20 +137,3 @@ export class ItemCollection {
 		return item;
 	}
 }
-
-const ILLEGAL_FILENAME_CHARS = /[\\/:*?"<>|#^[\]]/g;
-
-export function fileName(template: string, item: MediaItem): string {
-	const name = template
-		.replace(/{{\s*title\s*}}/g, () => item.title)
-		.replace(/{{\s*year\s*}}/g, item.year !== undefined ? String(item.year) : "")
-		.replace(/{{\s*type\s*}}/g, item.type)
-		.replace(/{{\s*imdb\s*}}/g, item.imdb ?? "")
-		.replace(/\(\s*\)|\[\s*\]/g, "")
-		.replace(ILLEGAL_FILENAME_CHARS, " ")
-		.replace(/\s+/g, " ")
-		.trim()
-		// Obsidian cannot open files starting with a dot or ending with one.
-		.replace(/^\.+|\.+$/g, "");
-	return name || primaryId(item);
-}

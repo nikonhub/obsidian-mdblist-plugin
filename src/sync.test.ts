@@ -122,18 +122,30 @@ test("aborting before approval prevents writes", async () => {
 	assert.equal(vault.writes(), 0);
 });
 
-test("new notes render remote descriptions as text and use validated destinations", async () => {
+test("new notes use the filtered filename and keep the original title and escaped description", async () => {
 	const vault = mockVault();
 	const options = syncOptions(async () => ({
 		status: 200, headers: {},
 		text: JSON.stringify({
-			movies: [{ id: 2, title: "New", description: "![[private]]", poster: "https://images.example/(movie).jpg" }],
+			movies: [{ id: 1, title: "A movie" }, { id: 2, title: "New Title", description: "![[private]]", poster: "https://images.example/(movie).jpg" }],
 			shows: [],
 		}),
 	}));
-	const result = await runSync(vault.app, { ...settings, folder: "" }, options);
+	const result = await runSync(vault.app, {
+		...settings, folder: "", fileNameTemplate: '{{title | downcase | split: " " | join: "-"}}',
+	}, options);
 	assert.equal(result?.created, 1);
+	assert.equal(vault.file.path, "Movies/Renamed.md");
+	assert.equal(vault.created[0]?.path, "new-title.md");
 	const body = vault.created[0]?.body ?? "";
+	assert.ok(body.includes('"title":"New Title"'));
 	assert.ok(body.includes(String.raw`\!\[\[private\]\]`));
 	assert.ok(body.includes("![poster|300](<https://images.example/(movie).jpg>)"));
+});
+
+test("an invalid filename filter stops sync before requesting items", async () => {
+	const vault = mockVault();
+	const options = syncOptions(async () => assert.fail("a template error should prevent requests"));
+	await assert.rejects(runSync(vault.app, { ...settings, fileNameTemplate: "{{title|oops}}" }, options), /undefined filter: oops/);
+	assert.equal(vault.writes(), 0);
 });

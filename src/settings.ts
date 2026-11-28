@@ -192,7 +192,7 @@ export class MdblistSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("File name")
-			.setDesc("Available: {{title}}, {{year}}, {{type}}, {{imdb}}. Only used when a note is created.")
+			.setDesc("Use {{title}}, {{year}}, {{type}}, or {{imdb}}. Chain Liquid filters as in {{title | slugify | truncate: 80}}. Applies to new notes.")
 			.addText((text) =>
 				text
 					.setPlaceholder(DEFAULT_SETTINGS.fileNameTemplate)
