@@ -43,6 +43,8 @@ rated_at: 2025-10-21
 
 </details>
 
+`mdblist_id` is the key the plugin uses to recognize a note on later syncs. Keep it unchanged; the other ID properties only serve as fallbacks.
+
 ## Install
 
 You need Obsidian **1.11.4 or newer** and an MDBList account with an API key. [MDBList API access and quotas](https://docs.mdblist.com/docs/api)

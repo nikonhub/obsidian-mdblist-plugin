@@ -40,7 +40,7 @@ test("rejects items without any id", () => {
 });
 
 test("only accepts HTTPS posters without embedded credentials", () => {
-	assert.equal(parseItem({ id: 1, poster: "/movie.jpg" }, "movie")?.poster, "https://image.tmdb.org/t/p/w500/movie.jpg");
+	assert.equal(parseItem({ id: 1, poster: "/movie.jpg" }, "movie")?.poster, "https://image.tmdb.org/t/p/w780/movie.jpg");
 	for (const poster of ["https://key@images.example/movie.jpg", "file:///private/movie.jpg", "javascript:noop()"]) {
 		assert.equal(parseItem({ id: 1, poster }, "movie")?.poster, undefined);
 	}
@@ -75,4 +75,18 @@ test("an item carrying both ids merges entries first seen under each id", () => 
 	assert.equal(collection.items[0], merged);
 	assert.deepEqual([merged?.title, merged?.lists, merged?.watchlist], ["Dune", ["Sci-fi"], true]);
 	assert.equal(collection.upsert({ movie: { ids: { tmdb: 438631 } } }, "movie"), merged);
+});
+
+test("upgrades TMDB poster thumbnails to a sharper size", () => {
+	const poster = (value: string) => parseItem({ ...listMovie, poster: value }, "movie")?.poster;
+	assert.equal(poster("https://image.tmdb.org/t/p/w200/abc.jpg"), "https://image.tmdb.org/t/p/w780/abc.jpg");
+	assert.equal(poster("https://image.tmdb.org/t/p/original/abc.jpg"), "https://image.tmdb.org/t/p/w780/abc.jpg");
+	assert.equal(poster("/abc.jpg"), "https://image.tmdb.org/t/p/w780/abc.jpg");
+	assert.equal(poster("https://images.example/t/p/w200/abc.jpg"), "https://images.example/t/p/w200/abc.jpg");
+	assert.equal(poster("http://image.tmdb.org/t/p/w200/abc.jpg"), undefined);
+});
+
+test("reads genres from the singular `genre` field of list items", () => {
+	const item = parseItem({ ...listMovie, genre: ["comedy", "drama", "biography"] }, "movie");
+	assert.deepEqual(item?.genres, ["comedy", "drama", "biography"]);
 });

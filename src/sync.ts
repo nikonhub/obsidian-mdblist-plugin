@@ -284,7 +284,10 @@ function noteContent(item: MediaItem, props: Props): string {
 	const body: string[] = [];
 	if (item.poster) body.push(`![poster|300](<${item.poster}>)`);
 	if (item.description) body.push(escapeMarkdown(item.description));
-	if (item.imdb) body.push(`[IMDb](https://www.imdb.com/title/${item.imdb}/)`);
+	const links: string[] = [];
+	if (item.imdb) links.push(`[IMDb](https://www.imdb.com/title/${item.imdb}/)`);
+	if (item.tmdb !== undefined) links.push(`[TMDB](https://www.themoviedb.org/${item.type === "movie" ? "movie" : "tv"}/${item.tmdb})`);
+	if (links.length > 0) body.push(links.join(" · "));
 	return `---\n${stringifyYaml(frontmatter)}---\n\n${body.join("\n\n")}\n`;
 }
 

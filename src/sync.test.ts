@@ -155,7 +155,7 @@ test("new notes use the filtered filename and keep the original title and escape
 	const options = syncOptions(async () => ({
 		status: 200, headers: {},
 		text: JSON.stringify({
-			movies: [{ id: 1, title: "A movie" }, { id: 2, title: "New Title", description: "![[private]]", poster: "https://images.example/(movie).jpg" }],
+			movies: [{ id: 1, title: "A movie" }, { id: 2, title: "New Title", imdb_id: "tt0000002", description: "![[private]]", poster: "https://images.example/(movie).jpg" }],
 			shows: [],
 		}),
 	}));
@@ -169,6 +169,7 @@ test("new notes use the filtered filename and keep the original title and escape
 	assert.ok(body.includes('"title":"New Title"'));
 	assert.ok(body.includes(String.raw`\!\[\[private\]\]`));
 	assert.ok(body.includes("![poster|300](<https://images.example/(movie).jpg>)"));
+	assert.ok(body.includes("[IMDb](https://www.imdb.com/title/tt0000002/) · [TMDB](https://www.themoviedb.org/movie/2)"));
 });
 
 test("an invalid filename filter stops sync before requesting items", async () => {

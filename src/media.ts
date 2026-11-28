@@ -26,7 +26,10 @@ export interface MediaItem extends MediaIds {
 
 type Raw = Record<string, unknown>;
 
-const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500";
+const TMDB_IMAGE_HOST = "image.tmdb.org";
+// Notes show posters 300px wide, so w780 stays sharp on high-density screens
+// without the multi-megabyte downloads of `original`.
+const TMDB_POSTER_SIZE = "w780";
 
 function isRecord(value: unknown): value is Raw {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -60,8 +63,13 @@ function poster(value: unknown): string | undefined {
 	const input = str(value);
 	if (!input) return undefined;
 	try {
-		const url = new URL(input.startsWith("/") ? TMDB_IMAGE_BASE + input : input);
-		if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+		const url = new URL(input.startsWith("/") ? `https://${TMDB_IMAGE_HOST}/t/p/${TMDB_POSTER_SIZE}${input}` : input);
+		if (url.protocol !== "https:" || url.username || url.password) return undefined;
+		// MDBList returns small TMDB thumbnails (w200), which look blurry in notes.
+		if (url.hostname === TMDB_IMAGE_HOST) {
+			url.pathname = url.pathname.replace(/^\/t\/p\/(?:w\d+|original)\//, `/t/p/${TMDB_POSTER_SIZE}/`);
+		}
+		return url.href;
 	} catch {
 		return undefined;
 	}
@@ -90,7 +98,8 @@ export function parseItem(raw: unknown, type: MediaType): Partial<MediaItem> & {
 		tmdb: num(ids.tmdb) ?? (nested ? undefined : num(inner.id)),
 		tvdb: num(ids.tvdb) ?? num(inner.tvdb_id),
 		mdblist: typeof ids.mdblist === "string" && /^[a-z0-9_-]+$/i.test(ids.mdblist) ? ids.mdblist : undefined,
-		genres: genres(inner.genres),
+		// List items name the field `genre`, other endpoints `genres`.
+		genres: genres(inner.genres) ?? genres(inner.genre),
 		poster: poster(inner.poster),
 		description: str(inner.description),
 		watchedAt: day(raw.last_watched_at) ?? day(raw.watched_at),
