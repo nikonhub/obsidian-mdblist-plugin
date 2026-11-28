@@ -1,10 +1,15 @@
-import { Notice, Plugin } from "obsidian";
-import { DEFAULT_SETTINGS, MdblistSettingTab, MdblistSettings } from "./settings";
+import { Notice, Plugin, requestUrl } from "obsidian";
+import { MdblistApi } from "./api";
+import { migrateLegacyKey } from "./credentials";
+import { SyncPreviewModal } from "./preview";
+import { DEFAULT_SETTINGS, MdblistSettingTab } from "./settings";
+import type { MdblistSettings } from "./settings";
 import { runSync, summarize } from "./sync";
 
 export default class MdblistSyncPlugin extends Plugin {
 	settings: MdblistSettings = DEFAULT_SETTINGS;
-	private syncing = false;
+	private syncController?: AbortController;
+	private preview?: SyncPreviewModal;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -15,30 +20,72 @@ export default class MdblistSyncPlugin extends Plugin {
 			callback: () => void this.sync(),
 		});
 		this.addRibbonIcon("film", "Sync MDBList", () => void this.sync());
-		this.addSettingTab(new MdblistSettingTab(this.app, this));
+		const settingsTab = new MdblistSettingTab(this.app, this);
+		this.addSettingTab(settingsTab);
+		this.register(() => settingsTab.hide());
+	}
+
+	onunload(): void {
+		this.syncController?.abort();
+		this.preview?.close();
+	}
+
+	private getApiKey(): string {
+		const { secretId } = this.settings;
+		const key = secretId && this.app.secretStorage.getSecret(secretId)?.trim();
+		if (!key) throw new Error("Choose an MDBList API key in the plugin settings first.");
+		return key;
+	}
+
+	createApi(signal?: AbortSignal): MdblistApi {
+		return new MdblistApi(this.getApiKey(), (request) => {
+			signal?.throwIfAborted();
+			return requestUrl(request);
+		});
 	}
 
 	async sync(): Promise<void> {
-		if (this.syncing) {
+		if (this.syncController) {
 			new Notice("MDBList: a sync is already running.");
 			return;
 		}
-		this.syncing = true;
+		const controller = new AbortController();
+		this.syncController = controller;
 		try {
-			const summary = summarize(await runSync(this.app, this.settings));
+			const result = await runSync(this.app, this.settings, {
+				api: this.createApi(controller.signal),
+				signal: controller.signal,
+				confirm: (preview) => new Promise((resolve) => {
+					this.preview = new SyncPreviewModal(this.app, preview, (confirmed) => {
+						this.preview = undefined;
+						resolve(confirmed);
+					});
+					this.preview.open();
+				}),
+			});
+			if (!result || controller.signal.aborted) return;
+			const summary = summarize(result);
 			this.settings.lastSync = { at: Date.now(), summary };
 			await this.saveSettings();
-			new Notice(`MDBList: sync done. ${summary}.`);
+			if (!controller.signal.aborted) new Notice(`MDBList: sync done. ${summary}.`);
 		} catch (error) {
-			console.error("MDBList sync failed", error);
-			new Notice(`MDBList: sync failed. ${error instanceof Error ? error.message : String(error)}`, 10000);
+			if (!controller.signal.aborted) {
+				new Notice(`MDBList: sync failed. ${error instanceof Error ? error.message : "Unexpected error."}`, 10000);
+			}
 		} finally {
-			this.syncing = false;
+			this.syncController = undefined;
 		}
 	}
 
 	async loadSettings(): Promise<void> {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, (await this.loadData()) as Partial<MdblistSettings> | null);
+		const stored = (await this.loadData()) as (Partial<MdblistSettings> & {
+			apiKey?: unknown;
+			removedItems?: unknown;
+		}) | null;
+		const { apiKey, removedItems, ...settings } = stored ?? {};
+		this.settings = { ...DEFAULT_SETTINGS, ...settings };
+		this.settings.secretId = migrateLegacyKey(this.app.secretStorage, this.settings.secretId, apiKey);
+		if (apiKey !== undefined || removedItems !== undefined) await this.saveSettings();
 	}
 
 	async saveSettings(): Promise<void> {

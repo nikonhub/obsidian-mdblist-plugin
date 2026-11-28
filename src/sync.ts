@@ -1,7 +1,6 @@
 import type { App, TFile } from "obsidian";
-import { Notice, getFrontMatterInfo, normalizePath, parseYaml, requestUrl, stringifyYaml } from "obsidian";
-import { MdblistApi } from "./api.ts";
-import type { Buckets } from "./api.ts";
+import { Notice, TFolder, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml } from "obsidian";
+import type { Buckets, MdblistApi } from "./api.ts";
 import { ItemCollection, aliases, fileName, primaryId } from "./media.ts";
 import type { MediaItem } from "./media.ts";
 import type { MdblistSettings } from "./settings";
@@ -26,23 +25,49 @@ interface ManagedNote {
 
 const ID_PROP = "mdblist_id";
 
-export async function runSync(app: App, options: MdblistSettings): Promise<SyncResult> {
+export interface SyncPreview extends Readonly<SyncResult> {
+	folder: string;
+}
+
+interface SyncOptions {
+	api: MdblistApi;
+	signal: AbortSignal;
+	confirm: (preview: SyncPreview) => Promise<boolean>;
+}
+
+export async function runSync(
+	app: App, options: MdblistSettings, { api, signal, confirm }: SyncOptions,
+): Promise<SyncResult | null> {
 	const settings = { ...options, excludedListIds: [...options.excludedListIds] };
-	if (!settings.apiKey.trim()) throw new Error("Set your API key in the plugin settings first.");
+	const root = normalizeFolder(settings.folder);
 
 	const progress = new Notice("MDBList: fetching…", 0);
+	const hideProgress = () => progress.hide();
+	signal.addEventListener("abort", hideProgress, { once: true });
 	try {
-		// Fetch everything before touching the vault: a failed request must never leave a half-applied sync.
-		const items = await fetchItems(settings, (message) => progress.setMessage(`MDBList: ${message}`));
-		progress.setMessage(`MDBList: writing ${items.length} notes…`);
-		return await writeNotes(app, settings, items);
+		// Validate the entire remote snapshot before planning any vault changes.
+		const items = await fetchItems(api, settings, (message) => {
+			signal.throwIfAborted();
+			progress.setMessage(`MDBList: ${message}`);
+		});
+		signal.throwIfAborted();
+		progress.setMessage("MDBList: preparing preview…");
+		const plan = await planNotes(app, settings, items, root, signal);
+		signal.throwIfAborted();
+		hideProgress();
+		if (!await confirm({ ...plan.result, folder: root })) return null;
+
+		signal.throwIfAborted();
+		return await applyPlan(app, plan, root, signal);
 	} finally {
-		progress.hide();
+		signal.removeEventListener("abort", hideProgress);
+		hideProgress();
 	}
 }
 
-async function fetchItems(settings: MdblistSettings, report: (message: string) => void): Promise<MediaItem[]> {
-	const api = new MdblistApi(settings.apiKey.trim(), requestUrl);
+async function fetchItems(
+	api: MdblistApi, settings: MdblistSettings, report: (message: string) => void,
+): Promise<MediaItem[]> {
 	const collection = new ItemCollection();
 	const listParams = {
 		append_to_response: settings.extraMetadata ? "genres,poster,description" : undefined,
@@ -67,7 +92,7 @@ async function fetchItems(settings: MdblistSettings, report: (message: string) =
 		report("fetching lists…");
 		const lists = (await api.getLists()).filter((l) => !settings.excludedListIds.includes(l.id));
 		for (const [index, list] of lists.entries()) {
-			report(`fetching list ${index + 1}/${lists.length} (${list.name})…`);
+			report(`fetching list ${index + 1}/${lists.length}…`);
 			each(await api.getListItems(list.id, listParams), (item) => {
 				if (!item.lists.includes(list.name)) item.lists.push(list.name);
 			});
@@ -87,10 +112,20 @@ async function fetchItems(settings: MdblistSettings, report: (message: string) =
 	return collection.items;
 }
 
-async function writeNotes(app: App, settings: MdblistSettings, items: MediaItem[]): Promise<SyncResult> {
+interface SyncPlan {
+	result: SyncResult;
+	updates: { note: ManagedNote; props: Props }[];
+	creates: { path: string; item: MediaItem; props: Props }[];
+}
+
+async function planNotes(
+	app: App, settings: MdblistSettings, items: MediaItem[], root: string, signal: AbortSignal,
+): Promise<SyncPlan> {
 	const result: SyncResult = { total: items.length, created: 0, updated: 0, unchanged: 0, missingTitle: 0, skipped: 0 };
-	const root = normalizeFolder(settings.folder);
-	const notes = await indexNotes(app, root);
+	const updates: SyncPlan["updates"] = [];
+	const creates: SyncPlan["creates"] = [];
+	const plannedPaths = new Set<string>();
+	const notes = await indexNotes(app, root, signal);
 	const byAlias = new Map<string, ManagedNote>();
 	for (const note of notes) {
 		for (const key of noteAliases(note.frontmatter)) byAlias.set(key, note);
@@ -105,7 +140,7 @@ async function writeNotes(app: App, settings: MdblistSettings, items: MediaItem[
 
 		if (note) {
 			matched.add(note);
-			if (await applyProps(app, note, props)) result.updated++;
+			if (propsChanged(note.frontmatter, props)) updates.push({ note, props });
 			else result.unchanged++;
 			continue;
 		}
@@ -114,18 +149,63 @@ async function writeNotes(app: App, settings: MdblistSettings, items: MediaItem[
 			result.missingTitle++;
 			continue;
 		}
-		const path = await newNotePath(app, settings, root, item);
+		const path = newNotePath(app, settings, root, item, plannedPaths);
 		if (!path) {
+			result.skipped++;
+			continue;
+		}
+		plannedPaths.add(path.toLowerCase());
+		creates.push({ path, item, props });
+	}
+
+	const cleared: MediaItem = { type: "movie", title: "", lists: [], watchlist: false, watched: false };
+	const clearedProps = dynamicProps(cleared, settings);
+	for (const note of notes) {
+		if (!matched.has(note) && propsChanged(note.frontmatter, clearedProps)) {
+			updates.push({ note, props: clearedProps });
+		}
+	}
+	result.updated = updates.length;
+	result.created = creates.length;
+	return { result, updates, creates };
+}
+
+async function applyPlan(app: App, plan: SyncPlan, root: string, signal: AbortSignal): Promise<SyncResult> {
+	const result = { ...plan.result, created: 0, updated: 0 };
+	for (const { note, props } of plan.updates) {
+		signal.throwIfAborted();
+		if (!inSyncFolder(note.file.path, root) || app.vault.getAbstractFileByPath(note.file.path) !== note.file) {
+			result.skipped++;
+			continue;
+		}
+		let changed = false;
+		let matched = false;
+		await app.fileManager.processFrontMatter(note.file, (frontmatter: Frontmatter) => {
+			signal.throwIfAborted();
+			matched = frontmatter[ID_PROP] === note.frontmatter[ID_PROP];
+			if (!matched || !propsChanged(frontmatter, props)) return;
+			for (const [key, value] of Object.entries(props)) {
+				if (value === undefined) continue;
+				if (value === null) delete frontmatter[key];
+				else frontmatter[key] = value;
+			}
+			changed = true;
+		});
+		if (changed) result.updated++;
+		else if (matched) result.unchanged++;
+		else result.skipped++;
+	}
+	for (const { path, item, props } of plan.creates) {
+		signal.throwIfAborted();
+		const lastSlash = path.lastIndexOf("/");
+		if (lastSlash !== -1) await ensureFolder(app, path.slice(0, lastSlash), signal);
+		signal.throwIfAborted();
+		if (app.vault.getAbstractFileByPath(path)) {
 			result.skipped++;
 			continue;
 		}
 		await app.vault.create(path, noteContent(item, props));
 		result.created++;
-	}
-
-	const cleared: MediaItem = { type: "movie", title: "", lists: [], watchlist: false, watched: false };
-	for (const note of notes) {
-		if (!matched.has(note) && await applyProps(app, note, dynamicProps(cleared, settings))) result.updated++;
 	}
 	return result;
 }
@@ -160,23 +240,12 @@ function dynamicProps(item: MediaItem, settings: MdblistSettings): Props {
 	return props;
 }
 
-/** Only the frontmatter is rewritten, so anything the user wrote in the note is preserved. */
-async function applyProps(app: App, note: ManagedNote, props: Props): Promise<boolean> {
-	const changed = Object.entries(props).some(([key, value]) => {
+function propsChanged(frontmatter: Frontmatter, props: Props): boolean {
+	return Object.entries(props).some(([key, value]) => {
 		if (value === undefined) return false;
-		if (value === null) return note.frontmatter[key] !== undefined && note.frontmatter[key] !== null;
-		return JSON.stringify(note.frontmatter[key]) !== JSON.stringify(value);
+		if (value === null) return frontmatter[key] !== undefined && frontmatter[key] !== null;
+		return JSON.stringify(frontmatter[key]) !== JSON.stringify(value);
 	});
-	if (!changed) return false;
-
-	await app.fileManager.processFrontMatter(note.file, (frontmatter: Frontmatter) => {
-		for (const [key, value] of Object.entries(props)) {
-			if (value === undefined) continue;
-			if (value === null) delete frontmatter[key];
-			else frontmatter[key] = value;
-		}
-	});
-	return true;
 }
 
 function noteContent(item: MediaItem, props: Props): string {
@@ -186,44 +255,59 @@ function noteContent(item: MediaItem, props: Props): string {
 	}
 
 	const body: string[] = [];
-	if (item.poster) body.push(`![poster|300](${item.poster})`);
-	if (item.description) body.push(item.description);
+	if (item.poster) body.push(`![poster|300](<${item.poster}>)`);
+	if (item.description) body.push(item.description.replace(/[!-/:-@[-`{-~]/g, "\\$&"));
 	if (item.imdb) body.push(`[IMDb](https://www.imdb.com/title/${item.imdb}/)`);
 	return `---\n${stringifyYaml(frontmatter)}---\n\n${body.join("\n\n")}\n`;
 }
 
-async function newNotePath(app: App, settings: MdblistSettings, root: string, item: MediaItem): Promise<string | null> {
+function newNotePath(
+	app: App, settings: MdblistSettings, root: string, item: MediaItem, plannedPaths: Set<string>,
+): string | null {
 	const subfolder = settings.organizeByType ? (item.type === "movie" ? "Movies" : "Shows") : "";
 	const folder = [root, subfolder].filter((part) => part !== "").join("/");
-	await ensureFolder(app, folder);
 
 	const name = fileName(settings.fileNameTemplate, item);
 	const candidates = [name, `${name} [${primaryId(item)}]`];
 	for (const candidate of candidates) {
 		const path = normalizePath(folder ? `${folder}/${candidate}.md` : `${candidate}.md`);
-		if (!app.vault.getAbstractFileByPath(path)) return path;
+		if (!plannedPaths.has(path.toLowerCase()) && !app.vault.getAbstractFileByPath(path)) return path;
 	}
 	return null;
 }
 
-async function ensureFolder(app: App, folder: string): Promise<void> {
+async function ensureFolder(app: App, folder: string, signal: AbortSignal): Promise<void> {
 	let current = "";
 	for (const segment of folder.split("/").filter((s) => s !== "")) {
+		signal.throwIfAborted();
 		current = current ? `${current}/${segment}` : segment;
-		if (!app.vault.getAbstractFileByPath(current)) await app.vault.createFolder(current);
+		const existing = app.vault.getAbstractFileByPath(current);
+		if (existing && !(existing instanceof TFolder)) {
+			throw new Error("A file is blocking the sync folder. Choose another folder.");
+		}
+		if (!existing) await app.vault.createFolder(current);
 	}
 }
 
 function normalizeFolder(folder: string): string {
-	const trimmed = folder.trim().replace(/^\/+|\/+$/g, "");
-	return trimmed === "" ? "" : normalizePath(trimmed);
+	const trimmed = folder.trim();
+	const normalized = trimmed === "" ? "" : normalizePath(trimmed);
+	if (normalized.split("/").some((segment) => segment === "." || segment === "..")) {
+		throw new Error("Choose a sync folder inside the vault.");
+	}
+	return normalized === "/" ? "" : normalized;
+}
+
+function inSyncFolder(path: string, root: string): boolean {
+	return root === "" || path.startsWith(`${root}/`);
 }
 
 /** Notes previously created by the plugin, recognized by their `mdblist_id` property. */
-async function indexNotes(app: App, root: string): Promise<ManagedNote[]> {
+async function indexNotes(app: App, root: string, signal: AbortSignal): Promise<ManagedNote[]> {
 	const notes: ManagedNote[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (root !== "" && !file.path.startsWith(`${root}/`)) continue;
+		signal.throwIfAborted();
+		if (!inSyncFolder(file.path, root)) continue;
 		const frontmatter = await readFrontmatter(app, file);
 		if (frontmatter && frontmatter[ID_PROP] !== undefined && frontmatter[ID_PROP] !== null) {
 			notes.push({ file, frontmatter });
@@ -263,6 +347,6 @@ function noteAliases(frontmatter: Frontmatter): string[] {
 export function summarize(result: SyncResult): string {
 	const parts = [`${result.total} items`, `${result.created} created`, `${result.updated} updated`];
 	if (result.missingTitle > 0) parts.push(`${result.missingTitle} skipped (missing title)`);
-	if (result.skipped > 0) parts.push(`${result.skipped} skipped (file name conflict)`);
+	if (result.skipped > 0) parts.push(`${result.skipped} skipped (note conflict)`);
 	return parts.join(", ");
 }

@@ -47,7 +47,7 @@ rated_at: 2025-10-21
 
 ## Install from source
 
-You’ll need Obsidian **1.6.6 or newer**, Node.js **24 or newer**, and an MDBList account with an API key. [MDBList API access and quotas](https://docs.mdblist.com/docs/api)
+You’ll need Obsidian **1.11.4 or newer**, Node.js **24 or newer** to build from source, and an MDBList account with an API key. [MDBList API access and quotas](https://docs.mdblist.com/docs/api)
 
 ```bash
 git clone https://github.com/nikonhub/obsidian-mdblist-plugin.git
@@ -61,9 +61,9 @@ npm run build
 
 ## Set up sync
 
-1. Copy your API key from [MDBList Preferences](https://mdblist.com/preferences/). In Obsidian, open **Settings → MDBList Sync**, paste the key, and select **Test**.
+1. Copy your API key from MDBList Preferences. In **Settings → MDBList Sync**, use **API key** to add or select a named Obsidian secret, then select **Test**. [MDBList Preferences](https://mdblist.com/preferences/)
 2. Choose a **Sync folder** and the sources to import. Watchlist and lists are enabled by default. To choose individual lists, select **Load lists**. Turn on **Watched history** or **Ratings** to import them.
-3. Run **MDBList Sync: Sync** from the command palette, click the film icon in the ribbon, or select **Sync** in the plugin settings.
+3. Run **MDBList Sync: Sync** from the command palette, click the film icon in the ribbon, or select **Sync** in the plugin settings. Review the count of new, updated, and skipped notes, then select **Apply changes** to write to the vault.
 
 ## How notes are handled
 
@@ -76,7 +76,7 @@ npm run build
 
 - The plugin makes HTTPS requests to `api.mdblist.com` when you test the connection, load lists, or run a sync. Requests include your API key and the parameters needed to read the selected data. The plugin performs read operations only and keeps your vault contents local.
 - Obsidian can load embedded posters from `image.tmdb.org` or another image host supplied by MDBList when you view a generated note. Turn off **Poster, genres and description** before importing to avoid adding remote poster embeds to new notes. Existing embeds remain in their notes.
-- This preview stores the API key in the plugin’s local `data.json`. Keep that file private when sharing your vault or reporting an issue. The plugin has no analytics or telemetry.
+- Obsidian's SecretStorage holds the API key locally. Plugin settings contain the secret's name. If you upgrade from 0.1.0, the plugin moves the saved key into SecretStorage on first load. Select or add the secret on each device where you sync. The plugin has no analytics or telemetry.
 
 ## Contributing
 

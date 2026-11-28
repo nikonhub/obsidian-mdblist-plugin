@@ -1,9 +1,9 @@
-import { AbstractInputSuggest, App, Notice, PluginSettingTab, Setting, TFolder, requestUrl } from "obsidian";
-import { MdblistApi } from "./api";
+import { AbstractInputSuggest, Notice, PluginSettingTab, SecretComponent, Setting, TFolder } from "obsidian";
+import type { App } from "obsidian";
 import type MdblistSyncPlugin from "./main";
 
 export interface MdblistSettings {
-	apiKey: string;
+	secretId: string;
 	folder: string;
 	syncWatchlist: boolean;
 	syncLists: boolean;
@@ -19,7 +19,7 @@ export interface MdblistSettings {
 }
 
 export const DEFAULT_SETTINGS: MdblistSettings = {
-	apiKey: "",
+	secretId: "",
 	folder: "MDBList",
 	syncWatchlist: true,
 	syncLists: true,
@@ -59,11 +59,21 @@ class FolderSuggest extends AbstractInputSuggest<TFolder> {
 }
 
 export class MdblistSettingTab extends PluginSettingTab {
+	private folderSuggest?: FolderSuggest;
+	private visible = false;
 	constructor(app: App, private readonly plugin: MdblistSyncPlugin) {
 		super(app, plugin);
 	}
 
+	hide(): void {
+		this.visible = false;
+		this.folderSuggest?.close();
+		this.folderSuggest = undefined;
+	}
+
 	display(): void {
+		this.folderSuggest?.close();
+		this.visible = true;
 		const { containerEl } = this;
 		const { settings } = this.plugin;
 		containerEl.empty();
@@ -72,25 +82,22 @@ export class MdblistSettingTab extends PluginSettingTab {
 			.setName("API key")
 			.setDesc(
 				createFragment((frag) => {
-					frag.appendText("Found at the bottom of ");
+					frag.appendText("Select or add a secret using the key from ");
 					frag.createEl("a", { text: "mdblist.com/preferences", href: "https://mdblist.com/preferences/" });
 					frag.appendText(".");
 				}),
 			)
-			.addText((text) => {
-				text.inputEl.type = "password";
-				text.setPlaceholder("Your MDBList API key")
-					.setValue(settings.apiKey)
-					.onChange(async (value) => {
-						settings.apiKey = value.trim();
-						await this.plugin.saveSettings();
-					});
-			})
+			.addComponent((el) => new SecretComponent(this.app, el)
+				.setValue(settings.secretId)
+				.onChange(async (value) => {
+					settings.secretId = value ?? "";
+					await this.plugin.saveSettings();
+				}))
 			.addButton((button) =>
 				button.setButtonText("Test").onClick(async () => {
 					button.setDisabled(true);
 					try {
-						const user = await new MdblistApi(settings.apiKey, requestUrl).getUser();
+						const user = await this.plugin.createApi().getUser();
 						const quota =
 							user.api_requests !== undefined && user.api_requests_count !== undefined
 								? ` (${user.api_requests_count}/${user.api_requests} requests used today)`
@@ -108,7 +115,7 @@ export class MdblistSettingTab extends PluginSettingTab {
 			.setName("Sync folder")
 			.setDesc("Notes are created here. The folder is created if it does not exist.")
 			.addText((text) => {
-				new FolderSuggest(this.app, text.inputEl);
+				this.folderSuggest = new FolderSuggest(this.app, text.inputEl);
 				text.setPlaceholder("MDBList")
 					.setValue(settings.folder)
 					.onChange(async (value) => {
@@ -130,7 +137,7 @@ export class MdblistSettingTab extends PluginSettingTab {
 					.setCta()
 					.onClick(async () => {
 						await this.plugin.sync();
-						this.display();
+						if (this.visible) this.display();
 					}),
 			);
 
@@ -150,10 +157,10 @@ export class MdblistSettingTab extends PluginSettingTab {
 				.addButton((button) =>
 					button.setButtonText(settings.knownLists.length > 0 ? "Reload" : "Load lists").onClick(async () => {
 						try {
-							const lists = await new MdblistApi(settings.apiKey, requestUrl).getLists();
+							const lists = await this.plugin.createApi().getLists();
 							settings.knownLists = lists.map(({ id, name }) => ({ id, name }));
 							await this.plugin.saveSettings();
-							this.display();
+							if (this.visible) this.display();
 						} catch (error) {
 							new Notice(`MDBList: ${error instanceof Error ? error.message : String(error)}`);
 						}
@@ -223,7 +230,7 @@ export class MdblistSettingTab extends PluginSettingTab {
 				toggle.setValue(this.plugin.settings[key]).onChange(async (value) => {
 					this.plugin.settings[key] = value;
 					await this.plugin.saveSettings();
-					if (redraw) this.display();
+					if (redraw && this.visible) this.display();
 				}),
 			);
 	}

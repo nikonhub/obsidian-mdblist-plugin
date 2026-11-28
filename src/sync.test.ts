@@ -3,10 +3,10 @@ import { registerHooks } from "node:module";
 import test from "node:test";
 import type { App } from "obsidian";
 import type { MdblistSettings } from "./settings";
+import { MdblistApi } from "./api.ts";
 
 const mockUrl = "data:text/javascript," + encodeURIComponent(`
-	export let requestUrl;
-	export function setRequest(request) { requestUrl = request; }
+	export class TFolder {}
 	export class Notice { setMessage() {} hide() {} }
 	export const normalizePath = (path) => path;
 	export const getFrontMatterInfo = () => ({ exists: false });
@@ -19,26 +19,32 @@ const hooks = registerHooks({
 		return nextResolve(specifier, context);
 	},
 });
-const { setRequest } = await import(mockUrl) as {
-	setRequest(request: () => Promise<{ status: number; headers: Record<string, string>; text: string }>): void;
-};
 const { runSync } = await import("./sync.ts");
 hooks.deregister();
 
 const settings = {
-	apiKey: "test", folder: "Movies", syncWatchlist: true, syncLists: false, syncWatched: false,
+	secretId: "", folder: "Movies", syncWatchlist: true, syncLists: false, syncWatched: false,
 	syncRatings: false, excludedListIds: [], knownLists: [], organizeByType: false, fileNameTemplate: "{{title}}",
 	extraMetadata: false, language: "", lastSync: null,
 } satisfies MdblistSettings;
 
+function syncOptions(request: ConstructorParameters<typeof MdblistApi>[1]) {
+	return { api: new MdblistApi("test", request), signal: new AbortController().signal, confirm: async () => true };
+}
+
 function mockVault() {
 	const file = { path: "Movies/Renamed.md", body: "A personal review" };
+	const created: { path: string; body: string }[] = [];
 	const frontmatter = {
 		mdblist_id: "movie-tmdb-1", tmdb_id: 1, type: "movie", title: "A movie", watchlist: false, custom: "keep",
 	};
 	let writes = 0;
 	const app = {
-		vault: { getMarkdownFiles: () => [file] },
+		vault: {
+			getMarkdownFiles: () => [file],
+			getAbstractFileByPath: (path: string) => path === file.path ? file : null,
+			create: async (path: string, body: string) => { created.push({ path, body }); },
+		},
 		metadataCache: { getFileCache: () => ({ frontmatter }) },
 		fileManager: {
 			processFrontMatter: async (_file: unknown, update: (props: typeof frontmatter) => void) => {
@@ -47,32 +53,87 @@ function mockVault() {
 			},
 		},
 	} as unknown as App;
-	return { app, file, frontmatter, writes: () => writes };
+	return { app, file, frontmatter, created, writes: () => writes };
 }
 
 test("a bad second page leaves existing notes untouched", async () => {
 	const vault = mockVault();
 	let page = 0;
-	setRequest(async () => ({
+	const options = syncOptions(async () => ({
 		status: 200,
 		headers: {},
 		text: JSON.stringify(++page === 1
 			? { movies: [{ id: 1, title: "Renamed title" }], shows: [], pagination: { next_cursor: "next" } }
 			: { error: "malformed page" }),
 	}));
-	await assert.rejects(runSync(vault.app, settings), /invalid response/);
+	await assert.rejects(runSync(vault.app, settings, options), /invalid response/);
 	assert.equal(vault.frontmatter.title, "A movie");
 	assert.equal(vault.writes(), 0);
 });
 
 test("repeat syncs preserve user edits even if a known item lacks a title", async () => {
 	const vault = mockVault();
-	setRequest(async () => ({ status: 200, headers: {}, text: JSON.stringify({ movies: [{ id: 1 }], shows: [] }) }));
-	assert.equal((await runSync(vault.app, settings)).updated, 1);
-	assert.equal((await runSync(vault.app, settings)).unchanged, 1);
+	const options = syncOptions(async () => ({ status: 200, headers: {}, text: JSON.stringify({ movies: [{ id: 1 }], shows: [] }) }));
+	assert.equal((await runSync(vault.app, settings, options))?.updated, 1);
+	assert.equal((await runSync(vault.app, settings, options))?.unchanged, 1);
 	assert.equal(vault.writes(), 1);
 	assert.equal(vault.frontmatter.watchlist, true);
 	assert.equal(vault.frontmatter.title, "A movie");
 	assert.equal(vault.frontmatter.custom, "keep");
 	assert.equal(vault.file.body, "A personal review");
+});
+
+test("preview counts intended writes and cancellation leaves the vault unchanged", async () => {
+	const vault = mockVault();
+	const options = syncOptions(async () => ({
+		status: 200, headers: {},
+		text: JSON.stringify({ movies: [{ id: 1 }, { id: 2, title: "New" }], shows: [] }),
+	}));
+	let previewed = false;
+	const result = await runSync(vault.app, { ...settings, folder: "" }, {
+		...options,
+		confirm: async (preview) => {
+			previewed = true;
+			assert.equal(preview.created, 1);
+			assert.equal(preview.updated, 1);
+			assert.equal(vault.writes(), 0);
+			assert.equal(vault.created.length, 0);
+			return false;
+		},
+	});
+	assert.equal(previewed, true);
+	assert.equal(result, null);
+	assert.equal(vault.writes(), 0);
+	assert.equal(vault.created.length, 0);
+});
+
+test("aborting before approval prevents writes", async () => {
+	const vault = mockVault();
+	const controller = new AbortController();
+	const options = syncOptions(async () => ({ status: 200, headers: {}, text: JSON.stringify({ movies: [{ id: 1 }], shows: [] }) }));
+	await assert.rejects(runSync(vault.app, settings, {
+		...options,
+		signal: controller.signal,
+		confirm: async () => {
+			controller.abort();
+			return true;
+		},
+	}), { name: "AbortError" });
+	assert.equal(vault.writes(), 0);
+});
+
+test("new notes render remote descriptions as text and use validated destinations", async () => {
+	const vault = mockVault();
+	const options = syncOptions(async () => ({
+		status: 200, headers: {},
+		text: JSON.stringify({
+			movies: [{ id: 2, title: "New", description: "![[private]]", poster: "https://images.example/(movie).jpg" }],
+			shows: [],
+		}),
+	}));
+	const result = await runSync(vault.app, { ...settings, folder: "" }, options);
+	assert.equal(result?.created, 1);
+	const body = vault.created[0]?.body ?? "";
+	assert.ok(body.includes(String.raw`\!\[\[private\]\]`));
+	assert.ok(body.includes("![poster|300](<https://images.example/(movie).jpg>)"));
 });

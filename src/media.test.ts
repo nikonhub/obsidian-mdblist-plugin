@@ -39,6 +39,13 @@ test("rejects items without any id", () => {
 	assert.equal(parseItem(null, "movie"), null);
 });
 
+test("only accepts HTTPS posters without embedded credentials", () => {
+	assert.equal(parseItem({ id: 1, poster: "/movie.jpg" }, "movie")?.poster, "https://image.tmdb.org/t/p/w500/movie.jpg");
+	for (const poster of ["https://key@images.example/movie.jpg", "file:///private/movie.jpg", "javascript:noop()"]) {
+		assert.equal(parseItem({ id: 1, poster }, "movie")?.poster, undefined);
+	}
+});
+
 test("merges the same title across sources", () => {
 	const collection = new ItemCollection();
 	const fromList = collection.upsert(listMovie, "movie");

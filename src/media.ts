@@ -57,9 +57,15 @@ function genres(value: unknown): string[] | undefined {
 }
 
 function poster(value: unknown): string | undefined {
-	const url = str(value);
-	if (!url) return undefined;
-	return url.startsWith("/") ? TMDB_IMAGE_BASE + url : url;
+	const input = str(value);
+	if (!input) return undefined;
+	try {
+		const url = new URL(input.startsWith("/") ? TMDB_IMAGE_BASE + input : input);
+		if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+	} catch {
+		return undefined;
+	}
+	return undefined;
 }
 
 /**
@@ -79,11 +85,11 @@ export function parseItem(raw: unknown, type: MediaType): Partial<MediaItem> & {
 		type,
 		title: str(inner.title),
 		year: num(inner.release_year) ?? num(inner.year),
-		imdb: str(ids.imdb) ?? str(inner.imdb_id),
+		imdb: [str(ids.imdb), str(inner.imdb_id)].find((id) => id !== undefined && /^tt\d+$/.test(id)),
 		// On flat list items the top-level `id` is the TMDB id.
 		tmdb: num(ids.tmdb) ?? (nested ? undefined : num(inner.id)),
 		tvdb: num(ids.tvdb) ?? num(inner.tvdb_id),
-		mdblist: str(ids.mdblist),
+		mdblist: typeof ids.mdblist === "string" && /^[a-z0-9_-]+$/i.test(ids.mdblist) ? ids.mdblist : undefined,
 		genres: genres(inner.genres),
 		poster: poster(inner.poster),
 		description: str(inner.description),
@@ -136,7 +142,7 @@ const ILLEGAL_FILENAME_CHARS = /[\\/:*?"<>|#^[\]]/g;
 
 export function fileName(template: string, item: MediaItem): string {
 	const name = template
-		.replace(/{{\s*title\s*}}/g, item.title)
+		.replace(/{{\s*title\s*}}/g, () => item.title)
 		.replace(/{{\s*year\s*}}/g, item.year !== undefined ? String(item.year) : "")
 		.replace(/{{\s*type\s*}}/g, item.type)
 		.replace(/{{\s*imdb\s*}}/g, item.imdb ?? "")
