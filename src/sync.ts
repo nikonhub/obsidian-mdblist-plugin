@@ -1,6 +1,9 @@
-import { App, Notice, TFile, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml } from "obsidian";
-import { Buckets, MdblistApi } from "./api";
-import { ItemCollection, MediaItem, aliases, fileName, primaryId } from "./media";
+import type { App, TFile } from "obsidian";
+import { Notice, getFrontMatterInfo, normalizePath, parseYaml, requestUrl, stringifyYaml } from "obsidian";
+import { MdblistApi } from "./api.ts";
+import type { Buckets } from "./api.ts";
+import { ItemCollection, aliases, fileName, primaryId } from "./media.ts";
+import type { MediaItem } from "./media.ts";
 import type { MdblistSettings } from "./settings";
 
 export interface SyncResult {
@@ -8,7 +11,7 @@ export interface SyncResult {
 	created: number;
 	updated: number;
 	unchanged: number;
-	removed: number;
+	missingTitle: number;
 	skipped: number;
 }
 
@@ -23,7 +26,8 @@ interface ManagedNote {
 
 const ID_PROP = "mdblist_id";
 
-export async function runSync(app: App, settings: MdblistSettings): Promise<SyncResult> {
+export async function runSync(app: App, options: MdblistSettings): Promise<SyncResult> {
+	const settings = { ...options, excludedListIds: [...options.excludedListIds] };
 	if (!settings.apiKey.trim()) throw new Error("Set your API key in the plugin settings first.");
 
 	const progress = new Notice("MDBList: fetching…", 0);
@@ -38,7 +42,7 @@ export async function runSync(app: App, settings: MdblistSettings): Promise<Sync
 }
 
 async function fetchItems(settings: MdblistSettings, report: (message: string) => void): Promise<MediaItem[]> {
-	const api = new MdblistApi(settings.apiKey.trim());
+	const api = new MdblistApi(settings.apiKey.trim(), requestUrl);
 	const collection = new ItemCollection();
 	const listParams = {
 		append_to_response: settings.extraMetadata ? "genres,poster,description" : undefined,
@@ -48,7 +52,8 @@ async function fetchItems(settings: MdblistSettings, report: (message: string) =
 		for (const type of ["movie", "show"] as const) {
 			for (const raw of type === "movie" ? buckets.movies : buckets.shows) {
 				const item = collection.upsert(raw, type);
-				if (item) apply(item, raw);
+				if (!item) throw new Error("MDBList returned a movie or show without a usable ID.");
+				apply(item, raw);
 			}
 		}
 	};
@@ -79,12 +84,11 @@ async function fetchItems(settings: MdblistSettings, report: (message: string) =
 		each(await api.getRatings(), () => undefined);
 	}
 
-	// A note needs at least a title to be named.
-	return collection.items.filter((item) => item.title !== "");
+	return collection.items;
 }
 
 async function writeNotes(app: App, settings: MdblistSettings, items: MediaItem[]): Promise<SyncResult> {
-	const result: SyncResult = { total: items.length, created: 0, updated: 0, unchanged: 0, removed: 0, skipped: 0 };
+	const result: SyncResult = { total: items.length, created: 0, updated: 0, unchanged: 0, missingTitle: 0, skipped: 0 };
 	const root = normalizeFolder(settings.folder);
 	const notes = await indexNotes(app, root);
 	const byAlias = new Map<string, ManagedNote>();
@@ -106,6 +110,10 @@ async function writeNotes(app: App, settings: MdblistSettings, items: MediaItem[
 			continue;
 		}
 
+		if (!item.title) {
+			result.missingTitle++;
+			continue;
+		}
 		const path = await newNotePath(app, settings, root, item);
 		if (!path) {
 			result.skipped++;
@@ -115,20 +123,9 @@ async function writeNotes(app: App, settings: MdblistSettings, items: MediaItem[
 		result.created++;
 	}
 
-	const orphans = notes.filter((note) => !matched.has(note));
-	if (settings.removedItems === "trash") {
-		// An empty result while notes exist smells like an API hiccup: never wipe the folder on it.
-		if (items.length > 0) {
-			for (const note of orphans) {
-				await app.fileManager.trashFile(note.file);
-				result.removed++;
-			}
-		}
-	} else {
-		const cleared: MediaItem = { type: "movie", title: "", lists: [], watchlist: false, watched: false };
-		for (const note of orphans) {
-			if (await applyProps(app, note, dynamicProps(cleared, settings))) result.updated++;
-		}
+	const cleared: MediaItem = { type: "movie", title: "", lists: [], watchlist: false, watched: false };
+	for (const note of notes) {
+		if (!matched.has(note) && await applyProps(app, note, dynamicProps(cleared, settings))) result.updated++;
 	}
 	return result;
 }
@@ -136,7 +133,7 @@ async function writeNotes(app: App, settings: MdblistSettings, items: MediaItem[
 function staticProps(item: MediaItem): Props {
 	return {
 		[ID_PROP]: primaryId(item),
-		title: item.title,
+		title: item.title || undefined,
 		type: item.type,
 		year: item.year,
 		imdb_id: item.imdb,
@@ -265,7 +262,7 @@ function noteAliases(frontmatter: Frontmatter): string[] {
 
 export function summarize(result: SyncResult): string {
 	const parts = [`${result.total} items`, `${result.created} created`, `${result.updated} updated`];
-	if (result.removed > 0) parts.push(`${result.removed} removed`);
+	if (result.missingTitle > 0) parts.push(`${result.missingTitle} skipped (missing title)`);
 	if (result.skipped > 0) parts.push(`${result.skipped} skipped (file name conflict)`);
 	return parts.join(", ");
 }

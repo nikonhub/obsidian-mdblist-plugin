@@ -1,4 +1,4 @@
-import { requestUrl } from "obsidian";
+import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
 
 const BASE_URL = "https://api.mdblist.com";
 const PAGE_SIZE = 1000;
@@ -27,24 +27,57 @@ export interface Buckets {
 }
 
 type Params = Record<string, string | number | undefined>;
+type Request = (options: RequestUrlParam) => Promise<Pick<RequestUrlResponse, "status" | "text" | "headers">>;
 
-export class MdblistApiError extends Error {
-	constructor(message: string, readonly status: number) {
-		super(message);
-	}
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isArray(value: unknown): value is unknown[] {
+	return Array.isArray(value);
+}
+
+function isUserList(value: unknown): value is UserList {
+	return isRecord(value) && typeof value.id === "number" && Number.isSafeInteger(value.id)
+		&& typeof value.name === "string";
+}
+
+function invalidResponse(path: string): Error {
+	return new Error(`MDBList returned an invalid response for ${path}.`);
+}
+
+function incompletePagination(path: string): Error {
+	return new Error(`MDBList pagination did not complete for ${path}.`);
 }
 
 export class MdblistApi {
-	constructor(private readonly apiKey: string) {}
+	private readonly apiKey: string;
+	private readonly request: Request;
 
-	getUser(): Promise<UserInfo> {
-		return this.get("/user").then((r) => r.json as UserInfo);
+	constructor(apiKey: string, request: Request) {
+		this.apiKey = apiKey;
+		this.request = request;
+	}
+
+	async getUser(): Promise<UserInfo> {
+		const path = "/user";
+		const { json } = await this.get(path);
+		if (!isRecord(json) || (typeof json.username !== "string" && typeof json.name !== "string")) {
+			throw invalidResponse(path);
+		}
+		return {
+			username: typeof json.username === "string" ? json.username : undefined,
+			name: typeof json.name === "string" ? json.name : undefined,
+			api_requests: typeof json.api_requests === "number" ? json.api_requests : undefined,
+			api_requests_count: typeof json.api_requests_count === "number" ? json.api_requests_count : undefined,
+		};
 	}
 
 	async getLists(): Promise<UserList[]> {
-		const { json } = await this.get("/lists/user");
-		if (!Array.isArray(json)) return [];
-		return json.filter((l): l is UserList => typeof l?.id === "number" && typeof l?.name === "string");
+		const path = "/lists/user";
+		const { json } = await this.get(path);
+		if (!Array.isArray(json) || !json.every(isUserList)) throw invalidResponse(path);
+		return json;
 	}
 
 	getWatchlist(params: Params): Promise<Buckets> {
@@ -63,71 +96,93 @@ export class MdblistApi {
 		return this.getBuckets("/sync/ratings", {});
 	}
 
-	/** Follows `next_cursor` until the endpoint is exhausted. */
 	private async getBuckets(path: string, params: Params): Promise<Buckets> {
 		const out: Buckets = { movies: [], shows: [] };
 		const seenCursors = new Set<string>();
 		let page: Params = {};
+		let fetched = 0;
+		let expectedTotal: number | undefined;
 
 		for (let i = 0; i < MAX_PAGES; i++) {
 			const { json, headers } = await this.get(path, { ...params, limit: PAGE_SIZE, ...page });
-			const movies = Array.isArray(json?.movies) ? json.movies : [];
-			const shows = Array.isArray(json?.shows) ? json.shows : [];
+			if (!isRecord(json) || !isArray(json.movies) || !isArray(json.shows)) {
+				throw invalidResponse(path);
+			}
+			const { movies, shows, seasons, episodes, pagination } = json;
+			if ((seasons !== undefined && !Array.isArray(seasons))
+				|| (episodes !== undefined && !Array.isArray(episodes))
+				|| (pagination !== undefined && !isRecord(pagination))) {
+				throw invalidResponse(path);
+			}
+			const count = movies.length + shows.length + (seasons?.length ?? 0) + (episodes?.length ?? 0);
+			fetched += count;
 			out.movies.push(...movies);
 			out.shows.push(...shows);
 
-			const cursor = json?.pagination?.next_cursor ?? json?.next_cursor;
-			if (typeof cursor === "string" && cursor !== "" && !seenCursors.has(cursor)) {
+			const hasCursorField = (pagination !== undefined && "next_cursor" in pagination) || "next_cursor" in json;
+			const cursor = pagination && "next_cursor" in pagination ? pagination.next_cursor : json.next_cursor;
+			const total = pagination?.total;
+			if ((cursor != null && (typeof cursor !== "string" || cursor.trim() === ""))
+				|| (total !== undefined && (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0))) {
+				throw invalidResponse(path);
+			}
+			if (typeof total === "number") {
+				if (expectedTotal !== undefined && expectedTotal !== total) throw incompletePagination(path);
+				expectedTotal = total;
+			}
+			if (expectedTotal !== undefined && fetched > expectedTotal) throw incompletePagination(path);
+			const more = headers["x-has-more"]?.toLowerCase();
+			if (more !== undefined && more !== "true" && more !== "false") throw invalidResponse(path);
+			if (typeof cursor === "string") {
+				if (seenCursors.has(cursor) || count === 0 || more === "false") throw incompletePagination(path);
 				seenCursors.add(cursor);
 				page = { cursor };
-			} else if (headers["x-has-more"] === "true" && movies.length + shows.length > 0) {
-				// No cursor but more data: fall back to the deprecated offset pagination.
-				const seasons = Array.isArray(json?.seasons) ? json.seasons.length : 0;
-				const episodes = Array.isArray(json?.episodes) ? json.episodes.length : 0;
-				const offset = typeof page.offset === "number" ? page.offset : 0;
-				page = { offset: offset + movies.length + shows.length + seasons + episodes };
+			} else if (more === "true" || (expectedTotal !== undefined && fetched < expectedTotal)) {
+				// Offset is supported by legacy responses. Never switch modes halfway through a cursor scan.
+				if (hasCursorField || page.cursor !== undefined || count === 0 || more === "false") {
+					throw incompletePagination(path);
+				}
+				page = { offset: fetched };
 			} else {
-				break;
+				return out;
 			}
 		}
-		return out;
+		throw incompletePagination(path);
 	}
 
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	private async get(path: string, params: Params = {}): Promise<{ json: any; headers: Record<string, string> }> {
+	private async get(path: string, params: Params = {}): Promise<{ json: unknown; headers: Record<string, string> }> {
 		const query = new URLSearchParams({ apikey: this.apiKey });
 		for (const [key, value] of Object.entries(params)) {
 			if (value !== undefined && value !== "") query.set(key, String(value));
 		}
 
-		const response = await requestUrl({ url: `${BASE_URL}${path}?${query}`, method: "GET", throw: false });
-		const headers: Record<string, string> = {};
-		for (const [key, value] of Object.entries(response.headers ?? {})) headers[key.toLowerCase()] = String(value);
-
-		let json: unknown;
+		let response: Awaited<ReturnType<Request>>;
 		try {
-			json = JSON.parse(response.text);
+			response = await this.request({ url: `${BASE_URL}${path}?${query}`, method: "GET", throw: false });
 		} catch {
-			json = undefined;
+			throw new Error("Could not reach MDBList. Check your connection and try again.");
+		}
+		const headers: Record<string, string> = {};
+		for (const [key, value] of Object.entries(response.headers ?? {})) headers[key.toLowerCase()] = value;
+		if (response.status < 200 || response.status >= 300) {
+			throw new Error(errorMessage(response.status, headers));
 		}
 
-		if (response.status >= 400) {
-			throw new MdblistApiError(errorMessage(response.status, json, headers), response.status);
+		try {
+			const json: unknown = JSON.parse(response.text);
+			return { json, headers };
+		} catch {
+			throw invalidResponse(path);
 		}
-		return { json, headers };
 	}
 }
 
-function errorMessage(status: number, json: unknown, headers: Record<string, string>): string {
-	const detail =
-		typeof json === "object" && json !== null
-			? (json as Record<string, unknown>).error ?? (json as Record<string, unknown>).detail
-			: undefined;
+function errorMessage(status: number, headers: Record<string, string>): string {
+	if (status === 401 || status === 403) return "MDBList denied access. Check your API key and account permissions.";
 	if (status === 429) {
 		const retry = Number(headers["retry-after"]);
 		const wait = Number.isFinite(retry) && retry > 0 ? ` Retry in ${Math.ceil(retry / 60)} min.` : "";
-		return `${typeof detail === "string" ? detail : "Rate limit exceeded."}${wait}`;
+		return `MDBList rate limit exceeded.${wait}`;
 	}
-	if (typeof detail === "string") return detail;
-	return `MDBList API returned HTTP ${status}`;
+	return `MDBList API returned HTTP ${status}.`;
 }

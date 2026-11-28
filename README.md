@@ -69,7 +69,7 @@ npm run build
 
 - The plugin syncs manually, one way, from MDBList into your vault. It imports movies and shows and skips seasons and episodes.
 - Notes are matched by media ID. You can rename a note or move it within the sync folder. Later syncs update plugin-managed properties and preserve the body and any properties you add yourself.
-- When a title is absent from all selected sources, the default is to keep its note and update the properties for enabled sources. You can opt in to moving those notes to your Obsidian-configured trash.
+- When a title is absent from all selected sources, the plugin keeps its note and updates the properties for enabled sources after a complete sync.
 - The filename template, folder grouping, and note body are applied when a note is created.
 
 ## Privacy and network use

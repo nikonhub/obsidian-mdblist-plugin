@@ -1,4 +1,4 @@
-import { AbstractInputSuggest, App, Notice, PluginSettingTab, Setting, TFolder } from "obsidian";
+import { AbstractInputSuggest, App, Notice, PluginSettingTab, Setting, TFolder, requestUrl } from "obsidian";
 import { MdblistApi } from "./api";
 import type MdblistSyncPlugin from "./main";
 
@@ -15,7 +15,6 @@ export interface MdblistSettings {
 	fileNameTemplate: string;
 	extraMetadata: boolean;
 	language: string;
-	removedItems: "keep" | "trash";
 	lastSync: { at: number; summary: string } | null;
 }
 
@@ -32,7 +31,6 @@ export const DEFAULT_SETTINGS: MdblistSettings = {
 	fileNameTemplate: "{{title}} ({{year}})",
 	extraMetadata: true,
 	language: "",
-	removedItems: "keep",
 	lastSync: null,
 };
 
@@ -92,7 +90,7 @@ export class MdblistSettingTab extends PluginSettingTab {
 				button.setButtonText("Test").onClick(async () => {
 					button.setDisabled(true);
 					try {
-						const user = await new MdblistApi(settings.apiKey).getUser();
+						const user = await new MdblistApi(settings.apiKey, requestUrl).getUser();
 						const quota =
 							user.api_requests !== undefined && user.api_requests_count !== undefined
 								? ` (${user.api_requests_count}/${user.api_requests} requests used today)`
@@ -152,7 +150,7 @@ export class MdblistSettingTab extends PluginSettingTab {
 				.addButton((button) =>
 					button.setButtonText(settings.knownLists.length > 0 ? "Reload" : "Load lists").onClick(async () => {
 						try {
-							const lists = await new MdblistApi(settings.apiKey).getLists();
+							const lists = await new MdblistApi(settings.apiKey, requestUrl).getLists();
 							settings.knownLists = lists.map(({ id, name }) => ({ id, name }));
 							await this.plugin.saveSettings();
 							this.display();
@@ -210,19 +208,6 @@ export class MdblistSettingTab extends PluginSettingTab {
 				}),
 			);
 
-		new Setting(containerEl)
-			.setName("Titles no longer on MDBList")
-			.setDesc("What happens to a note when its title is gone from everything you sync.")
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption("keep", "Keep the note")
-					.addOption("trash", "Move the note to trash")
-					.setValue(settings.removedItems)
-					.onChange(async (value) => {
-						settings.removedItems = value === "trash" ? "trash" : "keep";
-						await this.plugin.saveSettings();
-					}),
-			);
 	}
 
 	private addToggle(
