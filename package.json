@@ -5,11 +5,12 @@
 	"main": "main.js",
 	"type": "module",
 	"scripts": {
-		"dev": "node esbuild.config.mjs",
-		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"dev": "node esbuild.config.ts",
+		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.ts production",
 		"test": "node --test src/*.test.ts",
 		"lint": "eslint .",
-		"version": "node version-bump.mjs && git add manifest.json versions.json"
+		"preversion": "node version-bump.ts --check",
+		"version": "node version-bump.ts && git add manifest.json versions.json CHANGELOG.md"
 	},
 	"keywords": [
 		"obsidian",

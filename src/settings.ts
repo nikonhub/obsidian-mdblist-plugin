@@ -52,8 +52,11 @@ const FILE_NAME_HELP =
 	"Use `{{title}}`, `{{year}}`, `{{type}}`, or `{{imdb}}`. Chain Liquid filters as in `{{title | slugify | truncate: 80}}`. Applies to new notes.";
 
 export class MdblistSettingTab extends PluginSettingTab {
-	constructor(app: App, private readonly plugin: MdblistSyncPlugin) {
+	private readonly plugin: MdblistSyncPlugin;
+
+	constructor(app: App, plugin: MdblistSyncPlugin) {
 		super(app, plugin);
+		this.plugin = plugin;
 	}
 
 	getControlValue(key: string): unknown {

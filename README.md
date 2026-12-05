@@ -109,7 +109,9 @@ npm run build
 
 Run `npm run dev` for a watch build, `npm test` for the test suite, `npm run lint` for the Obsidian ESLint rules, and `npm run build` for a type-checked production bundle. Copy `main.js`, `manifest.json`, and `styles.css` into a test vault's plugin folder for changes that write notes. [Development guidelines](AGENTS.md)
 
-To release, run `npm version 0.3.0` (or `patch`, `minor`, `major`). It updates `package.json`, `manifest.json`, and `versions.json`, commits, and creates a tag without a `v` prefix. Push it with `git push --follow-tags`. The release workflow checks, builds, and drafts the GitHub release with the plugin files.
+Describe user-facing changes under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) as you make them.
+
+To release, run `npm version 0.3.0` (or `patch`, `minor`, `major`). It updates `package.json`, `manifest.json`, and `versions.json`, moves the **Unreleased** entries of `CHANGELOG.md` into a dated section for the new version, commits, and creates a tag without a `v` prefix. It stops if **Unreleased** is empty. Push it with `git push --follow-tags`. The release workflow checks, builds, and drafts the GitHub release with the plugin files and that version's changelog section as release notes.
 
 ## License
 
