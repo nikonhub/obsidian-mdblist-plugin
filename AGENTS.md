@@ -1,5 +1,7 @@
 # MDBList Sync development
 
+Read [CODING_STANDARDS.md](CODING_STANDARDS.md) before writing or reviewing code, and check your diff against it before handing work back.
+
 ## Obsidian references
 
 - Before changing runtime code, read the relevant sections of the [official plugin guidelines in raw Markdown](https://raw.githubusercontent.com/obsidianmd/obsidian-developer-docs/main/en/Plugins/Releasing/Plugin%20guidelines.md). Check API availability against `manifest.json`'s `minAppVersion` using the installed `obsidian.d.ts` and its `@since` annotations. [Upstream API declarations](https://raw.githubusercontent.com/obsidianmd/obsidian-api/master/obsidian.d.ts)
