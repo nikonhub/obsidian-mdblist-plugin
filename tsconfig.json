@@ -7,9 +7,12 @@
 		"noUncheckedIndexedAccess": true,
 		"isolatedModules": true,
 		"allowImportingTsExtensions": true,
+		// Node runs the root scripts by stripping types: reject syntax it cannot strip.
+		"erasableSyntaxOnly": true,
+		"verbatimModuleSyntax": true,
 		"noEmit": true,
 		"lib": ["DOM", "ES2021"],
 		"types": ["node"]
 	},
-	"include": ["src/**/*.ts"]
+	"include": ["src/**/*.ts", "*.ts"]
 }

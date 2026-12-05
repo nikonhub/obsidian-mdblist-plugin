@@ -32,6 +32,9 @@ jobs:
           fi
           node -e "const v=require('./versions.json'); if (!v['$version']) { console.error('versions.json has no entry for $version'); process.exit(1) }"
 
+      - name: Extract release notes from CHANGELOG.md
+        run: node release-notes.ts "$GITHUB_REF_NAME" > release-notes.md
+
       - run: npm ci
       - run: npm run lint
       - run: npm test
@@ -53,4 +56,4 @@ jobs:
           prerelease=""
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css \
-            --title "$GITHUB_REF_NAME" --draft --generate-notes $prerelease
+            --title "$GITHUB_REF_NAME" --draft --notes-file release-notes.md $prerelease

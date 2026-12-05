@@ -2,7 +2,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
 
 export default defineConfig([
-	globalIgnores(["node_modules", "main.js", "esbuild.config.mjs", "version-bump.mjs"]),
+	globalIgnores(["node_modules", "main.js"]),
 	...obsidianmd.configs.recommended,
 	{
 		languageOptions: {
@@ -24,6 +24,13 @@ export default defineConfig([
 				...["process", "Buffer", "global", "require", "module", "exports", "__dirname", "__filename", "setImmediate"]
 					.map((name) => ({ name, message: "Node.js globals are not available on mobile." })),
 			],
+		},
+	},
+	{
+		// Release and build scripts run in Node, never in Obsidian.
+		files: ["*.ts"],
+		rules: {
+			"obsidianmd/no-nodejs-modules": "off",
 		},
 	},
 	{

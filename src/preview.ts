@@ -3,10 +3,14 @@ import type { App } from "obsidian";
 import type { SyncPreview } from "./sync.ts";
 
 export class SyncPreviewModal extends Modal {
+	private readonly preview: SyncPreview;
+	private readonly finish: (confirmed: boolean) => void;
 	private confirmed = false;
 
-	constructor(app: App, private readonly preview: SyncPreview, private readonly finish: (confirmed: boolean) => void) {
+	constructor(app: App, preview: SyncPreview, finish: (confirmed: boolean) => void) {
 		super(app);
+		this.preview = preview;
+		this.finish = finish;
 	}
 
 	onOpen(): void {

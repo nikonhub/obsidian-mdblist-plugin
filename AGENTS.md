@@ -1,5 +1,7 @@
 # MDBList Sync development
 
+Read [CODING_STANDARDS.md](CODING_STANDARDS.md) before writing or reviewing code, and check your diff against it before handing work back.
+
 ## Obsidian references
 
 - Before changing runtime code, read the relevant sections of the [official plugin guidelines in raw Markdown](https://raw.githubusercontent.com/obsidianmd/obsidian-developer-docs/main/en/Plugins/Releasing/Plugin%20guidelines.md). Check API availability against `manifest.json`'s `minAppVersion` using the installed `obsidian.d.ts` and its `@since` annotations. [Upstream API declarations](https://raw.githubusercontent.com/obsidianmd/obsidian-api/master/obsidian.d.ts)
@@ -21,6 +23,7 @@
 ## Verification
 
 - Run `npm test` and `npm run build` after runtime changes. Keep parsing and reconciliation logic independently testable. For sync changes, cover repeat imports, partial responses, and preservation of user edits.
+- In the same change, record every user-facing change (features, behavior changes, fixes, security, new requirements such as `minAppVersion`) under `## Unreleased` in `CHANGELOG.md`, grouped by Keep a Changelog headings (`### Added`, `### Changed`, `### Fixed`, `### Removed`, `### Security`). Write for plugin users, not as a commit log, and skip internal refactors, tests, and tooling. `npm version` moves these entries into the version's section, and the release workflow publishes that section as the GitHub release notes; it fails when the section is missing. Never edit a released section to describe new changes.
 - Smoke-test user-facing changes in a disposable vault. Before release, verify the declared minimum Obsidian version and the supported desktop and mobile flows. Build release assets from the tagged source and attach `main.js`, `manifest.json`, and `styles.css` to the matching GitHub release.
 
 ## Commits
